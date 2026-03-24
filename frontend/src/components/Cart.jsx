@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trash2, Plus, Minus, ShoppingCart } from 'lucide-react';
+import { Trash2, Plus, Minus, ShoppingCart, Tag } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
 const Cart = ({ onCheckout }) => {
@@ -9,7 +9,8 @@ const Cart = ({ onCheckout }) => {
         updateQuantity, 
         clearCart, 
         cartTotal,
-        saleType 
+        saleType,
+        toggleSaleType 
     } = useCart();
 
     if (cartItems.length === 0) {
@@ -39,6 +40,20 @@ const Cart = ({ onCheckout }) => {
                 >
                     Clear All
                 </button>
+            </div>
+
+            {/* Wholesale/Retail Toggle Engine */}
+            <div className="bg-white border-b border-orange-100 p-3 shrink-0 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-bold text-gray-700">
+                    <Tag size={16} className={saleType === 'wholesale' ? 'text-indigo-500' : 'text-orange-500'}/>
+                    Billing Mode: <span className="uppercase">{saleType}</span>
+                </div>
+                <div 
+                    onClick={toggleSaleType}
+                    className={`relative w-12 h-6 rounded-full cursor-pointer transition-colors duration-300 ${saleType === 'wholesale' ? 'bg-indigo-500' : 'bg-orange-500'}`}
+                >
+                    <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform duration-300 shadow-sm ${saleType === 'wholesale' ? 'left-7' : 'left-1'}`}></div>
+                </div>
             </div>
 
             {/* Items List */}

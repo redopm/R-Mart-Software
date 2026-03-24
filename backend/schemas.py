@@ -75,9 +75,29 @@ class CategoryResponse(CategoryBase):
 
 # --- Vendor Schemas ---
 class VendorBase(BaseModel):
-    name: str
+    name: str # Keep for compatibility
     phone_number: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    gst_number: Optional[str] = None
+    
+    # Phase 2.5 Fields
+    salutation: Optional[str] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
     company_name: Optional[str] = None
+    display_name: Optional[str] = None
+    phone_work: Optional[str] = None
+    phone_mobile: Optional[str] = None
+    pan: Optional[str] = None
+    msme_registered: bool = False
+    currency: str = "INR"
+    payment_terms: Optional[str] = None
+    tds_applicable: bool = False
+    website_url: Optional[str] = None
+    bank_details_json: Optional[str] = None
+    contact_persons_json: Optional[str] = None
+    remarks: Optional[str] = None
 
 class VendorCreate(VendorBase):
     pass
@@ -115,6 +135,186 @@ class CompositeItemResponse(CompositeItemBase):
     id: int
     parent_id: int
     
+    class Config:
+        from_attributes = True
+
+# This Vendor schema is likely intended to be an enhanced VendorResponse for POs
+# It's placed here based on the instruction's context, before ProductBase
+class Vendor(VendorBase):
+    id: int
+    products: List['ProductResponse'] = [] # Forward reference to ProductResponse
+
+    class Config:
+        from_attributes = True
+
+# ----------------- PURCHASE ORDERS ----------------- #
+
+class PurchaseOrderItemBase(BaseModel):
+    product_id: int
+    quantity_ordered: int
+    unit_cost: float
+
+class PurchaseOrderItemCreate(PurchaseOrderItemBase):
+    pass
+
+class PurchaseOrderItemResponse(PurchaseOrderItemBase):
+    id: int
+    po_id: int
+    quantity_received: int
+    product: Optional['ProductResponse'] = None # Forward reference to ProductResponse
+
+    class Config:
+        from_attributes = True
+
+class PurchaseOrderBase(BaseModel):
+    vendor_id: int
+    expected_date: Optional[datetime] = None
+    notes: Optional[str] = None
+    terms_conditions: Optional[str] = None
+    sub_total: float = 0.0
+    discount_percent: float = 0.0
+    discount_amount: float = 0.0
+    tds_amount: float = 0.0
+    tcs_amount: float = 0.0
+    adjustment: float = 0.0
+
+class PurchaseOrderCreate(PurchaseOrderBase):
+    items: List[PurchaseOrderItemCreate]
+
+class PurchaseOrderResponse(PurchaseOrderBase):
+    id: int
+    po_number: str
+    order_date: datetime
+    status: str
+    total_amount: float
+    items: List[PurchaseOrderItemResponse] = []
+    vendor: Optional[Vendor] = None
+
+    class Config:
+        from_attributes = True
+
+class PurchaseOrderReceiveItem(BaseModel):
+    product_id: int
+    quantity_received: int
+
+class PurchaseOrderReceiveRequest(BaseModel):
+    items: List[PurchaseOrderReceiveItem]
+
+# ----------------- BILLS & PAYMENTS ----------------- #
+
+class BillItemBase(BaseModel):
+    product_id: int
+    account_id: str = "Cost of Goods Sold"
+    quantity: int
+    rate: float
+    amount: float
+
+class BillItemCreate(BillItemBase):
+    pass
+
+class BillItemResponse(BillItemBase):
+    id: int
+    bill_id: int
+    product: Optional['ProductResponse'] = None
+
+    class Config:
+        from_attributes = True
+
+class BillBase(BaseModel):
+    vendor_id: int
+    po_id: Optional[int] = None
+    order_number: Optional[str] = None
+    due_date: Optional[datetime] = None
+    payment_terms: Optional[str] = None
+    subject: Optional[str] = None
+    sub_total: float = 0.0
+    discount_percent: float = 0.0
+    discount_amount: float = 0.0
+    tds_amount: float = 0.0
+    tcs_amount: float = 0.0
+    adjustment: float = 0.0
+    notes: Optional[str] = None
+
+class BillCreate(BillBase):
+    items: List[BillItemCreate]
+
+class PaymentMadeBase(BaseModel):
+    vendor_id: int
+    bill_id: Optional[int] = None
+    payment_mode: str = "Cash"
+    amount: float
+    reference_number: Optional[str] = None
+    notes: Optional[str] = None
+
+class PaymentMadeCreate(PaymentMadeBase):
+    pass
+
+class PaymentMadeResponse(PaymentMadeBase):
+    id: int
+    payment_date: datetime
+    
+    class Config:
+        from_attributes = True
+
+class BillResponse(BillBase):
+    id: int
+    bill_number: str
+    bill_date: datetime
+    total_amount: float
+    balance_due: float
+    status: str
+    items: List[BillItemResponse] = []
+    payments: List[PaymentMadeResponse] = []
+    vendor: Optional[Vendor] = None
+
+    class Config:
+        from_attributes = True
+
+# ----------------- VENDOR CREDITS ----------------- #
+
+class VendorCreditItemBase(BaseModel):
+    product_id: int
+    account_id: str = "Inventory Asset"
+    quantity: int
+    rate: float
+    amount: float
+
+class VendorCreditItemCreate(VendorCreditItemBase):
+    pass
+
+class VendorCreditItemResponse(VendorCreditItemBase):
+    id: int
+    vendor_credit_id: int
+    product: Optional['ProductResponse'] = None
+
+    class Config:
+        from_attributes = True
+
+class VendorCreditBase(BaseModel):
+    vendor_id: int
+    order_number: Optional[str] = None
+    subject: Optional[str] = None
+    sub_total: float = 0.0
+    discount_percent: float = 0.0
+    discount_amount: float = 0.0
+    tds_amount: float = 0.0
+    tcs_amount: float = 0.0
+    adjustment: float = 0.0
+    notes: Optional[str] = None
+
+class VendorCreditCreate(VendorCreditBase):
+    items: List[VendorCreditItemCreate]
+
+class VendorCreditResponse(VendorCreditBase):
+    id: int
+    credit_note_number: str
+    credit_date: datetime
+    total_amount: float
+    balance_available: float
+    status: str
+    items: List[VendorCreditItemResponse] = []
+    vendor: Optional[Vendor] = None
+
     class Config:
         from_attributes = True
 

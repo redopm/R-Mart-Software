@@ -11,6 +11,11 @@ import Payments from './components/Payments';
 import Reports from './components/Reports';
 import BusinessDetails from './components/BusinessDetails';
 import Inventory from './components/Inventory';
+import Vendors from './components/Vendors';
+import Purchases from './components/Purchases';
+import Bills from './components/Bills';
+import PaymentsMade from './components/PaymentsMade';
+import VendorCredits from './components/VendorCredits';
 import { useCart } from './context/CartContext';
 import { useAuth } from './context/AuthContext';
 
@@ -61,6 +66,11 @@ function App() {
         >
           <Route index element={<POSDashboard />} />
           <Route path="inventory" element={<Inventory />} />
+          <Route path="purchases" element={<Purchases />} />
+          <Route path="vendors" element={<Vendors />} />
+          <Route path="bills" element={<Bills />} />
+          <Route path="payments-made" element={<PaymentsMade />} />
+          <Route path="vendor-credits" element={<VendorCredits />} />
           <Route path="sales" element={<SalesHistory />} />
           <Route path="payments" element={<Payments />} />
           <Route path="reports" element={<Reports />} />

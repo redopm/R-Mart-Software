@@ -63,9 +63,30 @@ class Vendor(Base):
     __tablename__ = "vendors"
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, index=True)
+    # Core legacy fields
+    name = Column(String, index=True) 
     phone_number = Column(String, nullable=True)
+    email = Column(String, nullable=True)
+    address = Column(String, nullable=True)
+    gst_number = Column(String, nullable=True)
+    
+    # New Phase 2.5 Zoho CRM Fields
+    salutation = Column(String, nullable=True)
+    first_name = Column(String, nullable=True)
+    last_name = Column(String, nullable=True)
     company_name = Column(String, nullable=True)
+    display_name = Column(String, index=True, nullable=True)
+    phone_work = Column(String, nullable=True)
+    phone_mobile = Column(String, nullable=True)
+    pan = Column(String, nullable=True)
+    msme_registered = Column(Boolean, default=False)
+    currency = Column(String, default="INR")
+    payment_terms = Column(String, nullable=True)
+    tds_applicable = Column(Boolean, default=False)
+    website_url = Column(String, nullable=True)
+    bank_details_json = Column(String, nullable=True)
+    contact_persons_json = Column(String, nullable=True)
+    remarks = Column(String, nullable=True)
 
     products = relationship("Product", back_populates="preferred_vendor")
 
@@ -132,6 +153,139 @@ class Product(Base):
     preferred_vendor = relationship("Vendor", back_populates="products")
     batches = relationship("Batch", back_populates="product")
     composite_components = relationship("CompositeItem", foreign_keys="CompositeItem.parent_id", back_populates="parent", cascade="all, delete-orphan")
+    images = relationship("ProductImage", back_populates="product", cascade="all, delete-orphan")
+    components = relationship("CompositeComponent", back_populates="parent_product", cascade="all, delete-orphan")
+
+class PurchaseOrder(Base):
+    __tablename__ = "purchase_orders"
+    id = Column(Integer, primary_key=True, index=True)
+    vendor_id = Column(Integer, ForeignKey("vendors.id"))
+    po_number = Column(String, unique=True, index=True)
+    order_date = Column(DateTime, default=datetime.datetime.utcnow)
+    expected_date = Column(DateTime, nullable=True)
+    status = Column(String, default="Draft") # Draft, Sent, Partially Received, Received, Cancelled, Billed
+    
+    sub_total = Column(Float, default=0.0)
+    discount_percent = Column(Float, default=0.0)
+    discount_amount = Column(Float, default=0.0)
+    tds_amount = Column(Float, default=0.0)
+    tcs_amount = Column(Float, default=0.0)
+    adjustment = Column(Float, default=0.0)
+    total_amount = Column(Float, default=0.0)
+    notes = Column(String, nullable=True)
+    terms_conditions = Column(String, nullable=True)
+
+    vendor = relationship("Vendor")
+    items = relationship("PurchaseOrderItem", back_populates="purchase_order", cascade="all, delete-orphan")
+
+
+class PurchaseOrderItem(Base):
+    __tablename__ = "purchase_order_items"
+    id = Column(Integer, primary_key=True, index=True)
+    po_id = Column(Integer, ForeignKey("purchase_orders.id"))
+    product_id = Column(Integer, ForeignKey("products.id"))
+    quantity_ordered = Column(Integer, default=1)
+    quantity_received = Column(Integer, default=0)
+    quantity_billed = Column(Integer, default=0)
+    unit_cost = Column(Float, default=0.0)
+    amount = Column(Float, default=0.0)
+
+    purchase_order = relationship("PurchaseOrder", back_populates="items")
+    product = relationship("Product")
+
+# ---------------- BILLS & PAYMENTS ---------------- #
+class Bill(Base):
+    __tablename__ = "bills"
+    id = Column(Integer, primary_key=True, index=True)
+    vendor_id = Column(Integer, ForeignKey("vendors.id"))
+    po_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True)
+    bill_number = Column(String, unique=True, index=True)
+    order_number = Column(String, nullable=True)
+    bill_date = Column(DateTime, default=datetime.datetime.utcnow)
+    due_date = Column(DateTime, nullable=True)
+    payment_terms = Column(String, nullable=True)
+    subject = Column(String, nullable=True)
+    
+    sub_total = Column(Float, default=0.0)
+    discount_percent = Column(Float, default=0.0)
+    discount_amount = Column(Float, default=0.0)
+    tds_amount = Column(Float, default=0.0)
+    tcs_amount = Column(Float, default=0.0)
+    adjustment = Column(Float, default=0.0)
+    total_amount = Column(Float, default=0.0)
+    balance_due = Column(Float, default=0.0)
+    status = Column(String, default="Open") # Open, Partially Paid, Paid
+    
+    notes = Column(String, nullable=True)
+
+    vendor = relationship("Vendor")
+    purchase_order = relationship("PurchaseOrder")
+    items = relationship("BillItem", back_populates="bill", cascade="all, delete-orphan")
+    payments = relationship("PaymentMade", back_populates="bill")
+
+class BillItem(Base):
+    __tablename__ = "bill_items"
+    id = Column(Integer, primary_key=True, index=True)
+    bill_id = Column(Integer, ForeignKey("bills.id"))
+    product_id = Column(Integer, ForeignKey("products.id"))
+    account_id = Column(String, default="Cost of Goods Sold")
+    quantity = Column(Integer, default=1)
+    rate = Column(Float, default=0.0)
+    amount = Column(Float, default=0.0)
+
+    bill = relationship("Bill", back_populates="items")
+    product = relationship("Product")
+
+class PaymentMade(Base):
+    __tablename__ = "payments_made"
+    id = Column(Integer, primary_key=True, index=True)
+    vendor_id = Column(Integer, ForeignKey("vendors.id"))
+    bill_id = Column(Integer, ForeignKey("bills.id"), nullable=True)
+    payment_mode = Column(String, default="Cash") # Cash, ACH, Check
+    payment_date = Column(DateTime, default=datetime.datetime.utcnow)
+    amount = Column(Float, default=0.0)
+    reference_number = Column(String, nullable=True)
+    notes = Column(String, nullable=True)
+
+    vendor = relationship("Vendor")
+    bill = relationship("Bill", back_populates="payments")
+
+# ---------------- VENDOR CREDITS ---------------- #
+class VendorCredit(Base):
+    __tablename__ = "vendor_credits"
+    id = Column(Integer, primary_key=True, index=True)
+    vendor_id = Column(Integer, ForeignKey("vendors.id"))
+    credit_note_number = Column(String, unique=True, index=True)
+    order_number = Column(String, nullable=True)
+    credit_date = Column(DateTime, default=datetime.datetime.utcnow)
+    subject = Column(String, nullable=True)
+    
+    sub_total = Column(Float, default=0.0)
+    discount_percent = Column(Float, default=0.0)
+    discount_amount = Column(Float, default=0.0)
+    tds_amount = Column(Float, default=0.0)
+    tcs_amount = Column(Float, default=0.0)
+    adjustment = Column(Float, default=0.0)
+    total_amount = Column(Float, default=0.0)
+    balance_available = Column(Float, default=0.0)
+    status = Column(String, default="Open") # Open, Closed
+    notes = Column(String, nullable=True)
+
+    vendor = relationship("Vendor")
+    items = relationship("VendorCreditItem", back_populates="vendor_credit", cascade="all, delete-orphan")
+
+class VendorCreditItem(Base):
+    __tablename__ = "vendor_credit_items"
+    id = Column(Integer, primary_key=True, index=True)
+    vendor_credit_id = Column(Integer, ForeignKey("vendor_credits.id"))
+    product_id = Column(Integer, ForeignKey("products.id"))
+    account_id = Column(String, default="Inventory Asset")
+    quantity = Column(Integer, default=1)
+    rate = Column(Float, default=0.0)
+    amount = Column(Float, default=0.0)
+
+    vendor_credit = relationship("VendorCredit", back_populates="items")
+    product = relationship("Product")
 
 class CompositeItem(Base):
     """Junction table for Kitting/Bundling. E.g., 1 Gift Hamper = 2x Tea, 1x Sugar"""
