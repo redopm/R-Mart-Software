@@ -1,12 +1,11 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-# SQLite database URL
-SQLALCHEMY_DATABASE_URL = "sqlite:///./chhotashop.db"
+# PostgreSQL database URL (URL-encoded password)
+SQLALCHEMY_DATABASE_URL = "postgresql://chhota_admin:ChhotaShop%402026@35.208.156.72:5432/chhotashop_db"
 
-# connect_args required for SQLite
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
+    SQLALCHEMY_DATABASE_URL
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

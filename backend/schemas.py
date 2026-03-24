@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, date
-from models import CustomerType, SaleType, PaymentMode, UserRole
+from models import CustomerType, SaleType, PaymentMode, UserRole, Unit, ItemType, AdjustmentMode
 
 # --- Auth Schemas ---
 class Token(BaseModel):
@@ -58,24 +58,105 @@ class BatchResponse(BatchBase):
     class Config:
         from_attributes = True
 
-# --- Product Schemas ---
-class ProductBase(BaseModel):
-    barcode: Optional[str] = None
+# --- Category Schemas ---
+class CategoryBase(BaseModel):
     name: str
-    category: str
-    unit: str = "pcs"
-    cost_price: float
-    retail_price: float
-    wholesale_price: float
+    parent_id: Optional[int] = None
+    image_url: Optional[str] = None
+
+class CategoryCreate(CategoryBase):
+    pass
+
+class CategoryResponse(CategoryBase):
+    id: int
+    
+    class Config:
+        from_attributes = True
+
+# --- Vendor Schemas ---
+class VendorBase(BaseModel):
+    name: str
+    phone_number: Optional[str] = None
+    company_name: Optional[str] = None
+
+class VendorCreate(VendorBase):
+    pass
+
+class VendorResponse(VendorBase):
+    id: int
+
+    class Config:
+        from_attributes = True
+
+# --- Item Group Schemas ---
+class ItemGroupBase(BaseModel):
+    name: str
+    category_id: Optional[int] = None
+    description: Optional[str] = None
+
+class ItemGroupCreate(ItemGroupBase):
+    pass
+
+class ItemGroupResponse(ItemGroupBase):
+    id: int
+    
+    class Config:
+        from_attributes = True
+
+# --- Product & Kitting Schemas ---
+class CompositeItemBase(BaseModel):
+    child_id: int
+    quantity: int
+
+class CompositeItemCreate(CompositeItemBase):
+    pass
+
+class CompositeItemResponse(CompositeItemBase):
+    id: int
+    parent_id: int
+    
+    class Config:
+        from_attributes = True
+
+class ProductBase(BaseModel):
+    group_id: Optional[int] = None
+    item_type: ItemType = ItemType.GOODS
+    barcode: Optional[str] = None
+    sku: Optional[str] = None
+    name: str
+    variant_name: Optional[str] = None
+    
+    category_id: Optional[int] = None
+    brand: Optional[str] = None
+    manufacturer: Optional[str] = None
+    
+    unit: Unit = Unit.PCS
+    cost_price: float = 0.0
+    mrp: Optional[float] = None
+    retail_price: float = 0.0
+    wholesale_price: float = 0.0
+    
     stock_qty: int = 0
     min_stock_alert: int = 5
+    
+    weight: Optional[float] = None
+    dimensions: Optional[str] = None
+    is_returnable: bool = True
+    
+    inventory_account: str = "Inventory Asset"
+    preferred_vendor_id: Optional[int] = None
+    images_json: Optional[str] = None
+    
+    is_composite: bool = False
 
 class ProductCreate(ProductBase):
-    pass
+    composite_components: List[CompositeItemCreate] = []
 
 class ProductResponse(ProductBase):
     id: int
+    group: Optional[ItemGroupResponse] = None
     batches: List[BatchResponse] = []
+    composite_components: List[CompositeItemResponse] = []
     
     class Config:
         from_attributes = True
@@ -124,3 +205,41 @@ class SaleResponse(SaleBase):
 # --- Payment Schema ---
 class PaymentCreate(BaseModel):
     amount: float
+
+# --- Inventory Adjustment ---
+class InventoryAdjustmentItemBase(BaseModel):
+    product_id: int
+    batch_id: Optional[int] = None
+    qty_available: int = 0
+    new_qty_on_hand: int
+    qty_adjusted: int
+
+class InventoryAdjustmentItemCreate(InventoryAdjustmentItemBase):
+    pass
+
+class InventoryAdjustmentItemResponse(InventoryAdjustmentItemBase):
+    id: int
+    adjustment_id: int
+    
+    class Config:
+        from_attributes = True
+
+class InventoryAdjustmentBase(BaseModel):
+    mode: AdjustmentMode = AdjustmentMode.QUANTITY
+    reference_number: Optional[str] = None
+    date: date
+    account: str = "Cost of Goods Sold"
+    reason: str
+    description: Optional[str] = None
+    file_attachments: Optional[str] = None
+
+class InventoryAdjustmentCreate(InventoryAdjustmentBase):
+    items: List[InventoryAdjustmentItemCreate]
+
+class InventoryAdjustmentResponse(InventoryAdjustmentBase):
+    id: int
+    created_at: datetime
+    items: List[InventoryAdjustmentItemResponse] = []
+    
+    class Config:
+        from_attributes = True

@@ -5,6 +5,12 @@ import ProductGrid from './components/ProductGrid';
 import Cart from './components/Cart';
 import CheckoutModal from './components/CheckoutModal';
 import Login from './components/Login';
+import Layout from './components/Layout';
+import SalesHistory from './components/SalesHistory';
+import Payments from './components/Payments';
+import Reports from './components/Reports';
+import BusinessDetails from './components/BusinessDetails';
+import Inventory from './components/Inventory';
 import { useCart } from './context/CartContext';
 import { useAuth } from './context/AuthContext';
 
@@ -13,7 +19,7 @@ function POSDashboard() {
   const { cartItems } = useCart();
 
   return (
-    <div className="flex flex-col h-screen bg-orange-50 overflow-hidden text-gray-800">
+    <div className="flex flex-col h-full bg-orange-50 overflow-hidden text-gray-800">
       <Navbar />
       
       <main className="flex-1 flex overflow-hidden">
@@ -47,10 +53,19 @@ function App() {
           path="/login" 
           element={!user ? <Login /> : <Navigate to="/" replace />} 
         />
+        
+        {/* Protected Dashboard Routes */}
         <Route 
           path="/" 
-          element={user ? <POSDashboard /> : <Navigate to="/login" replace />} 
-        />
+          element={user ? <Layout /> : <Navigate to="/login" replace />}
+        >
+          <Route index element={<POSDashboard />} />
+          <Route path="inventory" element={<Inventory />} />
+          <Route path="sales" element={<SalesHistory />} />
+          <Route path="payments" element={<Payments />} />
+          <Route path="reports" element={<Reports />} />
+          <Route path="business" element={<BusinessDetails />} />
+        </Route>
       </Routes>
     </BrowserRouter>
   );

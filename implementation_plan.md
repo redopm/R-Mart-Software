@@ -17,28 +17,50 @@ Item Groups & Variants: Ek hi chawal ki alag-alag brand ya textile mein alag-ala
 
 Batch & Serial Tracking: Grocery ke liye Expiry Tracking bahut zaroori hai.
 
-Transfer Orders: Basement (Godown) se Floor 1 ya Floor 2 par maal bhejne ka digital record.
+Transfer Orders: Basement (Godown) se Floor 1 ya Floor 2 par maal bThe system has been heavily upgraded with Phase 1.5, matching Zoho's scale for multi-dimensional item tracking and comprehensive batch adjustments using a Master-Detail architecture backed by GCP PostgreSQL.
 
-Barcode Generation: Hum Python library use karke custom barcodes generate karenge jo tumhare printer se nikal kar har item par lagenge.
+## Proposed Changes: Phase 2 (Purchase Orders & Wholesaling)
 
-B. Sales & POS Billing (The Money Maker)
-Offline Billing: React mein Service Workers aur IndexedDB ka use karenge. Agar Chandauli mein net gaya, toh bhi billing nahi rukegi; net aate hi data auto-sync ho jayega.
+### 1. Vendor & CRM Management
+The `Vendor` database table is already active.
+#### [NEW] `frontend/src/components/Vendors.jsx`
+- A master dashboard to create, read, and manage suppliers/vendors.
+- Fields: Company Name, Contact Person, GSTIN, Email, Phone, Address.
+- Will integrate into the Left Sidebar navigation.
 
-Hardware Integration: * Weighing Machine: API ke through seedha wazan (weight) bill mein fetch karna.
+### 2. Purchase Order (PO) Architecture
+We need to track the lifecycle of ordering goods from vendors and receiving them into our exact warehouse batches.
 
-Pole Display: Customer ko rate dikhane ke liye.
+#### [MODIFY] `backend/models.py`
+Add the Purchase Order Master-Detail structure:
+- `PurchaseOrder`: Tracks `vendor_id`, `po_number`, `order_date`, `expected_date`, `status` (Draft/Sent/Received/Cancelled), `total_amount`.
+- `PurchaseOrderItem`: Tracks `po_id`, `product_id`, `quantity_ordered`, `quantity_received`, `unit_cost`.
 
-Hold/Recall: Agar koi customer paise bhool gaya, uska bill hold karo aur agle ka shuru karo.
+#### [NEW] `backend/routers/purchases.py`
+API endpoints:
+- `POST /api/purchases/`: Create a new PO.
+- `GET /api/purchases/`: List POs with Vendor details.
+- `POST /api/purchases/{po_id}/receive`: **CRITICAL**. When a user clicks "Receive Goods", this endpoint will automatically generate an `InventoryAdjustment` (type: Purchase Receipt) to increase the `stock_qty` of the received items, linking the physical stock gain mathematically to the financial PO.
 
-C. Wholesale & Purchases
-Price Lists: Retail customer ke liye alag rate, Wholesale party ke liye alag. Quantity 10 se upar hote hi rate automatic badal jayega.
+#### [NEW] `frontend/src/components/Purchases.jsx`
+- A dashboard to view all Purchase Orders.
+- "Create PO" Form: Select a vendor, add multiple items, set quantities and negotiated cost prices.
+- "Receive Items" Action: A modal to confirm how many units of the PO actually arrived on the truck today, triggering the auto-stock update.
 
-E-Way Bills: Hum ek module banayenge jo GST portal ke format mein JSON/Excel nikal kar dega.
+### 3. Wholesale POS Toggles
+#### [MODIFY] `frontend/src/components/PointOfSale.jsx`
+- Add a highly visible toggle switch: `[Retail Mode] <-> [Wholesale Mode]`.
+- When set to Wholesale, the barcode scanner and item lookup will inject `product.wholesale_price` into the cart instead of `product.retail_price`.
 
-Picklist: Godown ke staff ke liye automatic parchi generation.
+## Verification Plan
+### Automated Tests
+- Validate that marking a PO as `Received` correctly mutates the `products.stock_qty`.
+- Ensure PostgreSQL correctly enforces the `vendor_id` Foreign Key constraint.
 
-D. Automation & Reports (The Brain)
-WhatsApp/SMS Integration: Bill bante hi PDF invoice WhatsApp par.
+### Manual Verification
+1. User tests creating a Vendor.
+2. User tests drafting a PO for 100 units of "Ashirvaad Atta".
+3. User tests "Receiving" 50 units (Partial Receipt) and verifies the stock dynamically increases by 50 without manual adjustment.
 
 Real-time Dashboard: Tumhare phone par dikhega ki aaj dukan par kitni sale hui, kitna cash aaya aur kitna udhaar gaya.
 

@@ -4,7 +4,7 @@ import models
 from database import engine
 
 # Import our new routers
-from routers import products, customers, batches, sales, reports
+from routers import products, customers, batches, sales, reports, item_groups, inventory, categories, vendors
 from sqlalchemy.orm import Session
 
 # Creates tables in chhotashop.db automatically based on the new schema
@@ -22,11 +22,15 @@ app.add_middleware(
 )
 
 # Connect Routers
+app.include_router(item_groups.router)
 app.include_router(products.router)
 app.include_router(customers.router)
 app.include_router(batches.router)
 app.include_router(sales.router)
 app.include_router(reports.router)
+app.include_router(inventory.router)
+app.include_router(categories.router)
+app.include_router(vendors.router)
 
 @app.get("/")
 def read_root():
