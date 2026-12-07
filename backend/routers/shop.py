@@ -33,6 +33,8 @@ def _build_shop_profile_response(shop: models.Shop, current_user: models.User) -
         default_gst_rate=shop.default_gst_rate if shop.default_gst_rate is not None else 5.0,
         invoice_prefix=shop.invoice_prefix or "INV",
         receipt_footer=shop.receipt_footer or "*** THANK YOU VISIT AGAIN ***",
+        enable_token_slip=bool(shop.enable_token_slip),
+        token_counter_label=shop.token_counter_label or "COUNTER / DELIVERY COPY",
         plan_type=shop.plan_type or "trial",
         subscription_status=shop.subscription_status or "trialing",
         effective_status=effective_status,
@@ -79,6 +81,8 @@ def update_shop_profile(
     shop.default_gst_rate = payload.default_gst_rate
     shop.invoice_prefix = (payload.invoice_prefix or "INV").strip().upper()[:8] or "INV"
     shop.receipt_footer = payload.receipt_footer
+    shop.enable_token_slip = bool(payload.enable_token_slip)
+    shop.token_counter_label = (payload.token_counter_label or "COUNTER / DELIVERY COPY").strip()[:40] or "COUNTER / DELIVERY COPY"
 
     db.commit()
     db.refresh(shop)

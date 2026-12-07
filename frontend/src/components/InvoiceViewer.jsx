@@ -34,6 +34,9 @@ function numberToWordsINR(num) {
 
 const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / Next Bill (Esc)' }) => {
     const [viewMode, setViewMode] = useState(() => localStorage.getItem('chhotashop_thermal_mode') || 'thermal'); // 'thermal58' | 'thermal' | 'a4'
+    const [includeTokenSlip, setIncludeTokenSlip] = useState(
+        () => Boolean(shopProfile?.enable_token_slip || sale?.token_number)
+    );
     const [whatsappPhone, setWhatsappPhone] = useState(
         sale?.customer?.phone_number || sale?.customer_phone || ''
     );
@@ -59,7 +62,12 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
         upiId: shopProfile?.upi_id || import.meta.env.VITE_UPI_ID || '',
         defaultGstRate: Number(shopProfile?.default_gst_rate ?? 5),
         footer: shopProfile?.receipt_footer || '*** THANK YOU VISIT AGAIN ***',
+        tokenCounterLabel: shopProfile?.token_counter_label || 'COUNTER / DELIVERY COPY',
     };
+
+    const tokenStr = sale?.token_number
+        ? String(sale.token_number).padStart(2, '0')
+        : String(sale?.invoice_no || '01').slice(-2);
 
     const computed = useMemo(() => {
         const rawItems = sale?.items || [];
@@ -83,6 +91,7 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
             const hsn = it.product?.hsn_code || it.hsn_code || '-';
             const gstRate = Number(it.product?.gst_rate ?? it.gst_rate ?? store.defaultGstRate);
             const qty = Number(it.quantity || 1);
+            const unit = it.product?.unit || it.unit || 'pcs';
             const rate = Number(it.price_used ?? it.price ?? 0);
             const mrp = Number(it.product?.mrp || it.mrp || it.product?.retail_price || rate);
             const lineGross = rate * qty;
@@ -109,6 +118,7 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                 hsn,
                 gstRate,
                 qty,
+                unit,
                 rate,
                 lineGross,
                 taxable,
@@ -230,6 +240,20 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                             <FileText size={13} /> A4 GST
                         </button>
                     </div>
+                    {viewMode !== 'a4' && (
+                        <button
+                            type="button"
+                            onClick={() => setIncludeTokenSlip((v) => !v)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                                includeTokenSlip
+                                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                    : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100'
+                            }`}
+                            title="Sweet Shop / Bakery Dual-Part Counter Token Slip"
+                        >
+                            Token Slip: {includeTokenSlip ? 'ON' : 'OFF'}
+                        </button>
+                    )}
                     <button
                         onClick={onClose}
                         className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-200 transition"
@@ -262,6 +286,11 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                                 {store.gstin ? 'TAX INVOICE' : 'RETAIL RECEIPT'}
                                 {sale?.is_offline && ' [OFFLINE]'}
                             </h3>
+                            {includeTokenSlip && (
+                                <div className="mb-2 py-1 px-2 border-2 border-gray-800 rounded font-black text-sm tracking-wider">
+                                    TOKEN #{tokenStr} • CUSTOMER COPY
+                                </div>
+                            )}
 
                             <div className="text-left flex flex-wrap justify-between border-b border-dashed border-gray-400 pb-2 mb-2 text-[11px]">
                                 <span className="w-1/2 font-bold">Bill: {sale?.invoice_no}</span>
@@ -409,6 +438,40 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                             <p className="border-t border-dashed border-gray-400 pt-2 mt-2 font-bold text-xs">
                                 {store.footer}
                             </p>
+
+                            {includeTokenSlip && (
+                                <div className="mt-4 pt-3 border-t-2 border-dashed border-gray-700 text-left">
+                                    <div className="text-center text-[10px] font-bold tracking-widest opacity-70 mb-2">
+                                        ✂ - - - TEAR HERE / CUT - - -
+                                    </div>
+                                    <div className="text-center border-b border-dashed border-gray-400 pb-2 mb-2">
+                                        <p className="text-[11px] font-bold uppercase">{store.tokenCounterLabel}</p>
+                                        <div className="text-2xl font-black tracking-wider mt-0.5">
+                                            TOKEN #{tokenStr}
+                                        </div>
+                                        <p className="text-[10px] opacity-80">
+                                            Bill: {sale?.invoice_no} • {formattedTime} • {sale?.payment_mode}
+                                        </p>
+                                    </div>
+                                    <div className="flex font-bold border-b border-dashed border-gray-400 pb-1 mb-1 text-[11px]">
+                                        <span className="flex-1">Item</span>
+                                        <span className="w-16 text-right">Qty</span>
+                                    </div>
+                                    <div className="space-y-1 mb-2 pb-2 border-b border-dashed border-gray-400 text-[11px] font-bold">
+                                        {computed.items.map((item, idx) => (
+                                            <div key={idx} className="flex justify-between uppercase">
+                                                <span className="flex-1 pr-2 break-words">{item.name}</span>
+                                                <span className="w-16 text-right shrink-0">
+                                                    {item.qty} {item.unit}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <p className="text-center text-[10px] font-bold">
+                                        Items: {computed.items.length} • Retain Counter Stub
+                                    </p>
+                                </div>
+                            )}
                         </div>
                     ) : (
                         /* A4 GST TAX INVOICE */
@@ -601,7 +664,7 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                             disabled={btPrinting || !isBluetoothSupported}
                             onClick={async () => {
                                 const paperWidth = viewMode === 'thermal58' ? '58' : '80';
-                                const ok = await printInvoiceBluetooth(sale, shopProfile, paperWidth);
+                                const ok = await printInvoiceBluetooth(sale, shopProfile, paperWidth, includeTokenSlip);
                                 if (ok) {
                                     setBtMessage(`Printed on ${btPrinterName || 'Bluetooth Printer'} (${paperWidth}mm)`);
                                     setTimeout(() => setBtMessage(''), 3000);
@@ -621,7 +684,7 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                             type="button"
                             onClick={() => {
                                 const paperWidth = viewMode === 'thermal58' ? '58' : '80';
-                                printViaRawBt(sale, shopProfile, paperWidth);
+                                printViaRawBt(sale, shopProfile, paperWidth, includeTokenSlip);
                             }}
                             className="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-sm transition"
                             title="Classic Bluetooth / RawBT Android App Print"

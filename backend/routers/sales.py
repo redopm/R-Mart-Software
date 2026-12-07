@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
+import datetime
 import json
 import uuid
 import models, schemas
@@ -75,9 +77,20 @@ def create_sale(
 
     # 2. Setup Sale Record
     invoice_no = generate_invoice_no(shop.invoice_prefix if shop else "INV")
+    token_number = None
+    if shop and getattr(shop, "enable_token_slip", False):
+        today_start = datetime.datetime.combine(datetime.date.today(), datetime.time.min)
+        max_tok = (
+            db.query(func.coalesce(func.max(models.Sale.token_number), 0))
+            .filter(models.Sale.shop_id == shop_id, models.Sale.created_at >= today_start)
+            .scalar()
+        )
+        token_number = int(max_tok or 0) + 1
+
     db_sale = models.Sale(
         shop_id=shop_id,
         invoice_no=invoice_no,
+        token_number=token_number,
         user_id=current_user.id,
         customer_id=sale.customer_id,
         sale_type=sale.sale_type,

@@ -47,7 +47,14 @@ def run_migrations(engine):
             if "shop_id" not in cols:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN shop_id INTEGER"))
 
-        # 2. Add GST/HSN & archive columns to products if missing
+        # 2. Add GST/HSN & archive columns to products, and dual token slip columns to shops if missing
+        if "shops" in existing_tables:
+            sh_cols = {c["name"] for c in inspector.get_columns("shops")}
+            if "enable_token_slip" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN enable_token_slip BOOLEAN DEFAULT 0"))
+            if "token_counter_label" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN token_counter_label VARCHAR DEFAULT 'COUNTER / DELIVERY COPY'"))
+
         if "products" in existing_tables:
             prod_cols = {c["name"] for c in inspector.get_columns("products")}
             if "hsn_code" not in prod_cols:
@@ -89,6 +96,8 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE sales ADD COLUMN loyalty_discount FLOAT DEFAULT 0.0"))
             if "is_igst" not in s_cols:
                 conn.execute(text("ALTER TABLE sales ADD COLUMN is_igst BOOLEAN DEFAULT 0"))
+            if "token_number" not in s_cols:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN token_number INTEGER"))
 
     # 3. Backfill default shop for existing legacy users & orphan rows
     Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)

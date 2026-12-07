@@ -147,13 +147,13 @@ export function BluetoothPrinterProvider({ children }) {
     }, []);
 
     const printInvoiceBluetooth = useCallback(
-        async (sale, shopProfile, paperWidth = '80') => {
+        async (sale, shopProfile, paperWidth = '80', includeTokenSlip = null) => {
             setPrinterError('');
             setPrinting(true);
             try {
                 const ok = await ensureConnected();
                 if (!ok) return false;
-                const bytes = buildInvoiceEscPos(sale, shopProfile, paperWidth);
+                const bytes = buildInvoiceEscPos(sale, shopProfile, paperWidth, includeTokenSlip);
                 await writeBytesChunked(bytes);
                 return true;
             } catch (err) {
@@ -186,9 +186,9 @@ export function BluetoothPrinterProvider({ children }) {
         [ensureConnected, writeBytesChunked]
     );
 
-    const printViaRawBt = useCallback((sale, shopProfile, paperWidth = '80') => {
+    const printViaRawBt = useCallback((sale, shopProfile, paperWidth = '80', includeTokenSlip = null) => {
         try {
-            const bytes = buildInvoiceEscPos(sale, shopProfile, paperWidth);
+            const bytes = buildInvoiceEscPos(sale, shopProfile, paperWidth, includeTokenSlip);
             const url = buildRawBtUrl(bytes);
             window.location.href = url;
             return true;

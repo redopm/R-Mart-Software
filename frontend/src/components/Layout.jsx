@@ -29,12 +29,15 @@ import {
     Wrench,
     CalendarClock,
     Database,
+    Pin,
+    PinOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../firebase';
 import api from '../services/api';
 import { syncPendingSales } from '../utils/offlineStore';
 import SubscriptionGateModal from './SubscriptionGateModal';
+import ProfileDrawer from './ProfileDrawer';
 
 const Layout = () => {
     const { user, shopProfile, subscription, subscriptionBlocked, setSubscriptionBlocked } = useAuth();
@@ -49,6 +52,18 @@ const Layout = () => {
     });
     const [installPrompt, setInstallPrompt] = useState(null);
     const [quickOpen, setQuickOpen] = useState(false);
+    const [profileOpen, setProfileOpen] = useState(false);
+    const [sidebarHovered, setSidebarHovered] = useState(false);
+    const [sidebarPinned, setSidebarPinned] = useState(
+        () => localStorage.getItem('chhotashop_sidebar_pinned') === '1'
+    );
+    const isExpanded = sidebarPinned || sidebarHovered || quickOpen;
+
+    const togglePin = () => {
+        const next = !sidebarPinned;
+        setSidebarPinned(next);
+        localStorage.setItem('chhotashop_sidebar_pinned', next ? '1' : '0');
+    };
 
     // Auto-sync offline sales whenever connection is online
     useEffect(() => {
@@ -105,7 +120,7 @@ const Layout = () => {
             : 'Cashier';
 
     const navItems = [
-        ...(isAdmin ? [{ path: '/dashboard', label: 'Home & Checklist', icon: <LayoutDashboard size={20} /> }] : []),
+        ...(isAdmin ? [{ path: '/dashboard', label: 'Dashboard', icon: <LayoutDashboard size={20} /> }] : []),
         ...(canPos ? [{ path: '/', label: 'POS Billing', icon: <Store size={20} /> }] : []),
         ...(canPos ? [{ path: '/sessions', label: 'Cash Register', icon: <Vault size={20} /> }] : []),
         ...(canInventory
@@ -205,30 +220,79 @@ const Layout = () => {
     ];
 
     return (
-        <div className="flex h-screen bg-gray-50 overflow-hidden text-gray-800">
-            {/* Sidebar */}
-            <aside className="w-64 bg-white border-r border-gray-200 shadow-sm flex flex-col shrink-0 print:hidden">
+        <div className="flex h-screen bg-gray-50 overflow-hidden text-gray-800 relative">
+            {/* Layout Spacer so hovering the sidebar never squishes or shifts POS */}
+            <div
+                className={`${
+                    sidebarPinned ? 'w-64' : 'w-[68px]'
+                } shrink-0 transition-all duration-200 print:hidden`}
+            />
+
+            {/* Zoho-Style Slim Hover-Expand Sidebar */}
+            <aside
+                onMouseEnter={() => setSidebarHovered(true)}
+                onMouseLeave={() => setSidebarHovered(false)}
+                className={`fixed left-0 top-0 bottom-0 z-30 bg-white border-r border-gray-200 flex flex-col transition-all duration-200 print:hidden ${
+                    isExpanded ? 'w-64 shadow-2xl' : 'w-[68px] shadow-sm'
+                }`}
+            >
                 {/* Branding + Global Quick Create (+) */}
-                <div className="p-4 border-b border-orange-100 bg-orange-50/50 relative flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                        <h1 className="text-2xl font-black text-orange-600 tracking-tight leading-none">ChhotaShop.</h1>
-                        <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mt-1 truncate">
-                            {shopProfile?.name || 'ERP Dashboard'}
-                        </p>
+                <div
+                    className={`border-b border-orange-100 bg-orange-50/50 relative flex shrink-0 ${
+                        isExpanded
+                            ? 'p-4 flex-row items-center justify-between gap-2'
+                            : 'py-3 px-2 flex-col items-center gap-2'
+                    }`}
+                >
+                    {isExpanded ? (
+                        <div className="min-w-0">
+                            <h1 className="text-2xl font-black text-orange-600 tracking-tight leading-none">ChhotaShop.</h1>
+                            <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mt-1 truncate">
+                                {shopProfile?.name || 'ERP Dashboard'}
+                            </p>
+                        </div>
+                    ) : (
+                        <div
+                            className="w-9 h-9 rounded-xl bg-orange-100 text-orange-600 font-black text-lg flex items-center justify-center border border-orange-200"
+                            title={shopProfile?.name || 'ChhotaShop'}
+                        >
+                            C.
+                        </div>
+                    )}
+
+                    <div className="flex items-center gap-1 shrink-0">
+                        {isExpanded && (
+                            <button
+                                type="button"
+                                onClick={togglePin}
+                                className={`p-1.5 rounded-lg border text-xs transition ${
+                                    sidebarPinned
+                                        ? 'bg-orange-100 border-orange-300 text-orange-700'
+                                        : 'bg-white border-gray-200 text-gray-400 hover:text-gray-700'
+                                }`}
+                                title={sidebarPinned ? 'Unpin Sidebar (Auto-collapse on leave)' : 'Pin Sidebar Open'}
+                            >
+                                {sidebarPinned ? <PinOff size={15} /> : <Pin size={15} />}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setQuickOpen((o) => !o)}
+                            className="w-9 h-9 rounded-xl bg-orange-600 hover:bg-orange-700 text-white flex items-center justify-center shadow-md shadow-orange-500/20 shrink-0 transition"
+                            title="Quick Create (+)"
+                        >
+                            <Plus size={20} />
+                        </button>
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => setQuickOpen((o) => !o)}
-                        className="w-9 h-9 rounded-xl bg-orange-600 hover:bg-orange-700 text-white flex items-center justify-center shadow-md shadow-orange-500/20 shrink-0 transition"
-                        title="Quick Create (+)"
-                    >
-                        <Plus size={20} />
-                    </button>
 
                     {quickOpen && (
                         <>
                             <div className="fixed inset-0 z-40" onClick={() => setQuickOpen(false)} />
-                            <div className="absolute left-4 top-16 w-72 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 p-3 space-y-3 max-h-[80vh] overflow-y-auto">
+                            <div
+                                className={`absolute top-16 w-72 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 p-3 space-y-3 max-h-[80vh] overflow-y-auto ${
+                                    isExpanded ? 'left-4' : 'left-20'
+                                }`}
+                            >
                                 <div className="text-[10px] font-black uppercase tracking-widest text-gray-400 px-1">
                                     Quick Create
                                 </div>
@@ -260,32 +324,8 @@ const Layout = () => {
                     )}
                 </div>
 
-                {/* Trial / Subscription Banner */}
-                {subscription && subscription.effective_status !== 'active' && (
-                    <div
-                        onClick={() => isAdmin && navigate('/business')}
-                        className={`mx-3 mt-3 p-2.5 rounded-xl border text-xs transition ${
-                            isAdmin ? 'cursor-pointer ' : ''
-                        }${
-                            subscription.effective_status === 'expired'
-                                ? 'bg-red-50 border-red-200 text-red-700'
-                                : 'bg-amber-50 border-amber-200 text-amber-800'
-                        }`}
-                    >
-                        <div className="font-bold flex items-center justify-between">
-                            <span className="flex items-center gap-1">
-                                <Crown size={13} />
-                                {subscription.effective_status === 'expired'
-                                    ? 'Plan Expired'
-                                    : `Trial: ${subscription.days_remaining}d left`}
-                            </span>
-                            {isAdmin && <span className="underline">Upgrade</span>}
-                        </div>
-                    </div>
-                )}
-
                 {/* Navigation Links */}
-                <nav className="flex-1 p-3.5 space-y-1 overflow-y-auto">
+                <nav className={`flex-1 overflow-y-auto space-y-1 ${isExpanded ? 'p-3' : 'p-2'}`}>
                     {navItems.map((item) =>
                         item.children ? (
                             (() => {
@@ -294,25 +334,32 @@ const Layout = () => {
                                     <div key={item.label} className="flex flex-col mb-1">
                                         <button
                                             onClick={() => toggleMenu(item.label)}
-                                            className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium transition-all duration-200 text-sm ${
-                                                isGroupActive && !openMenus[item.label]
+                                            title={item.label}
+                                            className={`flex items-center rounded-xl font-medium transition-all duration-200 text-sm ${
+                                                isExpanded
+                                                    ? 'justify-between px-3.5 py-2.5'
+                                                    : 'justify-center px-0 py-2.5'
+                                            } ${
+                                                isGroupActive && (!openMenus[item.label] || !isExpanded)
                                                     ? 'text-orange-600 bg-orange-50'
                                                     : 'text-gray-600 hover:bg-orange-50 hover:text-orange-600'
                                             }`}
                                         >
-                                            <div className="flex items-center gap-3">
-                                                {item.icon}
-                                                <span>{item.label}</span>
+                                            <div className={`flex items-center ${isExpanded ? 'gap-3' : 'justify-center'}`}>
+                                                <span className="shrink-0">{item.icon}</span>
+                                                {isExpanded && <span className="whitespace-nowrap">{item.label}</span>}
                                             </div>
-                                            <ChevronDown
-                                                size={16}
-                                                className={`transition-transform duration-200 ${
-                                                    openMenus[item.label] ? 'rotate-180' : ''
-                                                }`}
-                                            />
+                                            {isExpanded && (
+                                                <ChevronDown
+                                                    size={16}
+                                                    className={`transition-transform duration-200 shrink-0 ${
+                                                        openMenus[item.label] ? 'rotate-180' : ''
+                                                    }`}
+                                                />
+                                            )}
                                         </button>
 
-                                        {openMenus[item.label] && (
+                                        {isExpanded && openMenus[item.label] && (
                                             <div className="pl-10 pr-2 mt-1 space-y-1 overflow-hidden flex flex-col">
                                                 {item.children.map((child) => (
                                                     <NavLink
@@ -327,7 +374,7 @@ const Layout = () => {
                                                         }
                                                     >
                                                         {child.icon}
-                                                        <span>{child.label}</span>
+                                                        <span className="whitespace-nowrap">{child.label}</span>
                                                     </NavLink>
                                                 ))}
                                             </div>
@@ -340,49 +387,79 @@ const Layout = () => {
                                 key={item.path}
                                 to={item.path}
                                 end={item.path === '/'}
+                                title={item.label}
                                 className={({ isActive }) =>
-                                    `flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 ${
+                                    `flex items-center rounded-xl font-medium text-sm transition-all duration-200 ${
+                                        isExpanded
+                                            ? 'justify-start px-3.5 py-2.5 gap-3'
+                                            : 'justify-center px-0 py-2.5'
+                                    } ${
                                         isActive
                                             ? 'bg-orange-600 text-white shadow-md shadow-orange-500/20'
                                             : 'text-gray-600 hover:bg-orange-50 hover:text-orange-600'
                                     }`
                                 }
                             >
-                                {item.icon}
-                                <span>{item.label}</span>
+                                <span className="shrink-0">{item.icon}</span>
+                                {isExpanded && <span className="whitespace-nowrap">{item.label}</span>}
                             </NavLink>
                         )
                     )}
                 </nav>
 
                 {/* User Profile, PWA Install & Logout */}
-                <div className="p-3.5 border-t border-gray-100 bg-gray-50/50 space-y-2">
+                <div className={`border-t border-gray-100 bg-gray-50/50 space-y-2 shrink-0 ${isExpanded ? 'p-3.5' : 'p-2 flex flex-col items-center'}`}>
                     {installPrompt && (
                         <button
                             onClick={handleInstallApp}
-                            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 rounded-lg border border-orange-200 transition"
+                            title="Install Offline App"
+                            className={`flex items-center justify-center gap-2 text-xs font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 rounded-lg border border-orange-200 transition ${
+                                isExpanded ? 'w-full px-3 py-2' : 'w-10 h-10 p-0'
+                            }`}
                         >
-                            <Download size={14} /> Install Offline App
+                            <Download size={15} />
+                            {isExpanded && <span className="whitespace-nowrap">Install Offline App</span>}
                         </button>
                     )}
 
-                    <div className="flex items-center gap-3 px-2 py-1.5">
-                        <div className="w-9 h-9 rounded-full bg-orange-100 flex items-center justify-center text-orange-600 font-bold border border-orange-200 shrink-0">
+                    <button
+                        type="button"
+                        onClick={() => setProfileOpen(true)}
+                        className={`flex items-center rounded-xl hover:bg-orange-50 transition ${
+                            isExpanded ? 'gap-3 px-2 py-1.5 w-full text-left' : 'justify-center p-1'
+                        }`}
+                        title="Account, Subscription & Support"
+                    >
+                        <div className="relative w-9 h-9 rounded-full bg-orange-100 flex items-center justify-center text-orange-600 font-bold border border-orange-200 shrink-0">
                             {user?.username?.charAt(0).toUpperCase() || 'A'}
+                            {subscription && subscription.effective_status !== 'active' && (
+                                <span
+                                    className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                                        subscription.effective_status === 'expired' ? 'bg-red-500' : 'bg-amber-500'
+                                    }`}
+                                />
+                            )}
                         </div>
-                        <div className="flex flex-col min-w-0">
-                            <span className="text-sm font-bold text-gray-800 lowercase truncate">
-                                {user?.username || 'Staff'}
-                            </span>
-                            <span className="text-xs text-gray-500">{roleLabel}</span>
-                        </div>
-                    </div>
+                        {isExpanded && (
+                            <div className="flex flex-col min-w-0 flex-1">
+                                <span className="text-sm font-bold text-gray-800 lowercase truncate">
+                                    {user?.username || 'Staff'}
+                                </span>
+                                <span className="text-[11px] text-gray-500 truncate">
+                                    {roleLabel} • Account &amp; Plan
+                                </span>
+                            </div>
+                        )}
+                    </button>
                     <button
                         onClick={handleLogout}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors border border-red-100"
+                        title="Logout"
+                        className={`flex items-center justify-center gap-2 text-sm font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors border border-red-100 ${
+                            isExpanded ? 'w-full px-4 py-2' : 'w-10 h-10 p-0'
+                        }`}
                     >
                         <LogOut size={16} />
-                        Logout
+                        {isExpanded && <span>Logout</span>}
                     </button>
                 </div>
             </aside>
@@ -395,6 +472,18 @@ const Layout = () => {
             {subscriptionBlocked && (
                 <SubscriptionGateModal onClose={() => setSubscriptionBlocked(false)} />
             )}
+
+            <ProfileDrawer
+                isOpen={profileOpen}
+                onClose={() => setProfileOpen(false)}
+                user={user}
+                shopProfile={shopProfile}
+                subscription={subscription}
+                roleLabel={roleLabel}
+                installPrompt={installPrompt}
+                onInstallApp={handleInstallApp}
+                onLogout={handleLogout}
+            />
         </div>
     );
 };

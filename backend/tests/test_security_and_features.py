@@ -1050,6 +1050,64 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(len(bkp_other["products"]), 0)
             self.assertEqual(len(bkp_other["sales"]), 0)
 
+    def test_10_sweet_shop_dual_token_slip(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_sweet = self._auth_header("uSweetA", "sweetmart@test.com")
+            hdr_kirana = self._auth_header("uKiranaB", "kirana@test.com")
+
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_sweet).status_code, 200)
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_kirana).status_code, 200)
+
+            # Enable dual-part token slip on Sweet Shop A
+            upd = self.client.put(
+                "/api/shop/profile",
+                headers=hdr_sweet,
+                json={
+                    "name": "Bikanerwala Sweets",
+                    "enable_token_slip": True,
+                    "token_counter_label": "SWEET COUNTER COPY",
+                },
+            )
+            self.assertEqual(upd.status_code, 200)
+            self.assertTrue(upd.json()["enable_token_slip"])
+            self.assertEqual(upd.json()["token_counter_label"], "SWEET COUNTER COPY")
+
+            kaju = self.client.post(
+                "/api/products/",
+                headers=hdr_sweet,
+                json={"name": "Kaju Katli", "unit": "kg", "retail_price": 900.0, "stock_qty": 20.0},
+            ).json()
+
+            s1 = self.client.post(
+                "/api/sales/",
+                headers=hdr_sweet,
+                json={"sale_type": "retail", "payment_mode": "Cash", "items": [{"product_id": kaju["id"], "quantity": 0.5}]},
+            )
+            self.assertEqual(s1.status_code, 200)
+            self.assertEqual(s1.json()["token_number"], 1)
+
+            s2 = self.client.post(
+                "/api/sales/",
+                headers=hdr_sweet,
+                json={"sale_type": "retail", "payment_mode": "UPI", "items": [{"product_id": kaju["id"], "quantity": 1.0}]},
+            )
+            self.assertEqual(s2.status_code, 200)
+            self.assertEqual(s2.json()["token_number"], 2)
+
+            # Kirana Shop B has token slip disabled -> token_number stays None
+            soap = self.client.post(
+                "/api/products/",
+                headers=hdr_kirana,
+                json={"name": "Lux Soap", "retail_price": 35.0, "stock_qty": 10},
+            ).json()
+            s_kirana = self.client.post(
+                "/api/sales/",
+                headers=hdr_kirana,
+                json={"sale_type": "retail", "payment_mode": "Cash", "items": [{"product_id": soap["id"], "quantity": 1}]},
+            )
+            self.assertEqual(s_kirana.status_code, 200)
+            self.assertIsNone(s_kirana.json()["token_number"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -218,8 +218,16 @@ const CheckoutModal = ({ onClose }) => {
             } catch (err) {
                 if (!err.response) {
                     const localId = `OFF-${Date.now().toString().slice(-6)}`;
+                    let offlineToken = null;
+                    if (shopProfile?.enable_token_slip) {
+                        const tokKey = `chhotashop_offline_tok_${new Date().toISOString().split('T')[0]}`;
+                        const nextTok = (parseInt(localStorage.getItem(tokKey) || '0', 10) || 0) + 1;
+                        localStorage.setItem(tokKey, String(nextTok));
+                        offlineToken = nextTok;
+                    }
                     const offlinePreview = {
                         invoice_no: localId,
+                        token_number: offlineToken,
                         sale_type: saleType,
                         discount: Number(discount || 0),
                         total_amount: cartTotal,

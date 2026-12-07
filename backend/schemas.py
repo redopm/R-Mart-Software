@@ -44,6 +44,8 @@ class ShopProfileUpdate(BaseModel):
     default_gst_rate: float = 5.0
     invoice_prefix: str = "INV"
     receipt_footer: str = "*** THANK YOU VISIT AGAIN ***"
+    enable_token_slip: bool = False
+    token_counter_label: Optional[str] = "COUNTER / DELIVERY COPY"
 
 
 class ShopProfileResponse(ShopProfileUpdate):
@@ -615,6 +617,7 @@ class SaleResponse(SaleBase):
     loyalty_points_redeemed: int = 0
     loyalty_discount: float = 0.0
     is_igst: bool = False
+    token_number: Optional[int] = None
     created_at: datetime
     items: List[SaleItemResponse] = []
     customer: Optional[CustomerResponse] = None

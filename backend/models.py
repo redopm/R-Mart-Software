@@ -67,6 +67,8 @@ class Shop(Base):
     default_gst_rate = Column(Float, default=5.0)
     invoice_prefix = Column(String, default="INV")
     receipt_footer = Column(String, default="*** THANK YOU VISIT AGAIN ***")
+    enable_token_slip = Column(Boolean, default=False)
+    token_counter_label = Column(String, default="COUNTER / DELIVERY COPY")
 
     plan_type = Column(String, default="trial")  # trial, yearly, lifetime
     subscription_status = Column(String, default="trialing")  # trialing, active, expired
@@ -462,6 +464,7 @@ class Sale(Base):
     loyalty_points_redeemed = Column(Integer, default=0)
     loyalty_discount = Column(Float, default=0.0)
     is_igst = Column(Boolean, default=False)
+    token_number = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="sales")

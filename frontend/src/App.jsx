@@ -25,6 +25,7 @@ import Dashboard from './components/Dashboard';
 import Expenses from './components/Expenses';
 import StaffAndLogs from './components/StaffAndLogs';
 import CashSessions from './components/CashSessions';
+import GettingStarted from './components/GettingStarted';
 import { useCart } from './context/CartContext';
 import { useAuth } from './context/AuthContext';
 
@@ -266,6 +267,7 @@ function App() {
                     <Route path="expenses" element={<RoleGuard allowed={['admin']}><Expenses /></RoleGuard>} />
                     <Route path="staff" element={<RoleGuard allowed={['admin']}><StaffAndLogs /></RoleGuard>} />
                     <Route path="dashboard" element={<RoleGuard allowed={['admin']}><Dashboard /></RoleGuard>} />
+                    <Route path="getting-started" element={<RoleGuard allowed={['admin']}><GettingStarted /></RoleGuard>} />
                     <Route path="business" element={<RoleGuard allowed={['admin']}><BusinessDetails /></RoleGuard>} />
                 </Route>
             </Routes>

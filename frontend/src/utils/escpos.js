@@ -138,7 +138,7 @@ export function buildTestPrintEscPos(shopProfile = {}, paperWidth = '80') {
     return b.build();
 }
 
-export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80') {
+export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80', includeTokenSlip = null) {
     const store = {
         name: (shopProfile?.name || import.meta.env.VITE_STORE_NAME || 'CHHOTASHOP SUPERMART').toUpperCase(),
         cin: shopProfile?.cin || '',
@@ -148,7 +148,15 @@ export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80
         phone: shopProfile?.phone || '',
         defaultGstRate: Number(shopProfile?.default_gst_rate ?? 5),
         footer: shopProfile?.receipt_footer || '*** THANK YOU VISIT AGAIN ***',
+        tokenLabel: (shopProfile?.token_counter_label || 'COUNTER / DELIVERY COPY').toUpperCase(),
     };
+    const withToken =
+        includeTokenSlip !== null
+            ? Boolean(includeTokenSlip)
+            : Boolean(shopProfile?.enable_token_slip || sale?.token_number);
+    const tokenLabel = sale?.token_number
+        ? String(sale.token_number).padStart(2, '0')
+        : String(sale?.invoice_no || '01').slice(-2);
 
     const rawItems = sale?.items || [];
     const discount = Number(sale?.discount || 0);
@@ -171,6 +179,7 @@ export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80
         const hsn = it.product?.hsn_code || it.hsn_code || '';
         const gstRate = Number(it.product?.gst_rate ?? it.gst_rate ?? store.defaultGstRate);
         const qty = Number(it.quantity || 1);
+        const unit = it.product?.unit || it.unit || 'pcs';
         const rate = Number(it.price_used ?? it.price ?? 0);
         const mrp = Number(it.product?.mrp || it.mrp || it.product?.retail_price || rate);
         const lineGross = rate * qty;
@@ -187,7 +196,7 @@ export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80
         slabMap[key].cgst += taxAmt / 2;
         slabMap[key].sgst += taxAmt / 2;
 
-        return { name, hsn, gstRate, qty, rate, lineGross };
+        return { name, hsn, gstRate, qty, unit, rate, lineGross };
     });
 
     const billDate = sale?.created_at ? new Date(sale.created_at) : new Date();
@@ -217,6 +226,13 @@ export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80
     b.bold(true)
         .line(`${store.gstin ? 'TAX INVOICE' : 'RETAIL RECEIPT'}${sale?.is_offline ? ' [OFFLINE]' : ''}`)
         .bold(false);
+    if (withToken) {
+        b.bold(true)
+            .doubleHeight(true)
+            .line(`TOKEN #${tokenLabel} (CUSTOMER COPY)`)
+            .doubleHeight(false)
+            .bold(false);
+    }
 
     b.align('left');
     b.pair(`Bill: ${sale?.invoice_no || '-'}`, dateStr);
@@ -308,8 +324,35 @@ export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80
         .hr('-')
         .wrapLine(store.footer)
         .line('Powered by ChhotaShop')
-        .feed(4)
+        .feed(withToken ? 2 : 4)
         .cut();
+
+    if (withToken) {
+        b.align('center')
+            .line('- - - - TEAR HERE / CUT - - - -')
+            .bold(true)
+            .wrapLine(store.tokenLabel)
+            .size(false)
+            .line(`TOKEN #${tokenLabel}`)
+            .size(true)
+            .bold(false)
+            .hr('-');
+
+        b.align('left');
+        b.pair(`Bill: ${sale?.invoice_no || '-'}`, dateStr);
+        b.line(`Mode: ${sale?.payment_mode || 'Cash'}`);
+        b.hr('-');
+        b.bold(true).pair('Item', 'Qty').bold(false);
+        for (const it of items) {
+            const qtyDisplay = Number.isInteger(it.qty) ? String(it.qty) : it.qty.toFixed(2);
+            b.pair(it.name.toUpperCase(), `${qtyDisplay} ${it.unit}`);
+        }
+        b.hr('-');
+        b.align('center')
+            .line(`Items: ${items.length} | Retain Counter Slip`)
+            .feed(4)
+            .cut();
+    }
 
     return b.build();
 }

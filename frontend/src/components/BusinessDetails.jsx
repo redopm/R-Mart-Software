@@ -14,12 +14,14 @@ import {
     Printer,
     Bluetooth,
     Database,
+    Sparkles,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useWeighingScale } from '../hooks/useWeighingScale';
 import { useBluetoothPrinter } from '../hooks/useBluetoothPrinter';
 import { startYearlySubscriptionCheckout } from '../utils/razorpay';
+import GettingStarted from './GettingStarted';
 
 const BusinessDetails = () => {
     const { shopProfile, refreshShopProfile } = useAuth();
@@ -29,7 +31,7 @@ const BusinessDetails = () => {
 
     useEffect(() => {
         const t = searchParams.get('tab');
-        if (t && ['store', 'hardware', 'subscription', 'backup'].includes(t)) {
+        if (t && ['store', 'hardware', 'subscription', 'backup', 'getting-started'].includes(t)) {
             setSettingsTab(t);
         }
     }, [searchParams]);
@@ -76,6 +78,8 @@ const BusinessDetails = () => {
         default_gst_rate: 5.0,
         invoice_prefix: 'INV',
         receipt_footer: '*** THANK YOU VISIT AGAIN ***',
+        enable_token_slip: false,
+        token_counter_label: 'COUNTER / DELIVERY COPY',
     });
     const [savingProfile, setSavingProfile] = useState(false);
     const [profileMessage, setProfileMessage] = useState(null);
@@ -109,6 +113,8 @@ const BusinessDetails = () => {
                 default_gst_rate: p.default_gst_rate ?? 5.0,
                 invoice_prefix: p.invoice_prefix || 'INV',
                 receipt_footer: p.receipt_footer || '*** THANK YOU VISIT AGAIN ***',
+                enable_token_slip: Boolean(p.enable_token_slip),
+                token_counter_label: p.token_counter_label || 'COUNTER / DELIVERY COPY',
             });
             setBillingStatus(bRes.data);
         } catch (err) {
@@ -242,6 +248,7 @@ const BusinessDetails = () => {
                     { id: 'hardware', label: 'Hardware (BT Printer & Scale)', icon: <Printer size={15} /> },
                     { id: 'subscription', label: 'Subscription & Plan', icon: <Crown size={15} /> },
                     { id: 'backup', label: 'Data Backup & Bulk CSV', icon: <Database size={15} /> },
+                    { id: 'getting-started', label: 'Get Started Guide', icon: <Sparkles size={15} /> },
                 ].map((t) => (
                     <button
                         key={t.id}
@@ -258,7 +265,11 @@ const BusinessDetails = () => {
                 ))}
             </div>
 
-            <form onSubmit={handleSaveProfile} className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-6xl">
+            {settingsTab === 'getting-started' && (
+                <GettingStarted embedded={true} />
+            )}
+
+            <form onSubmit={handleSaveProfile} className={`grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-6xl ${settingsTab === 'getting-started' ? 'hidden' : ''}`}>
                 {/* Store Profile */}
                 <div className={`bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4 ${settingsTab !== 'store' ? 'hidden' : ''}`}>
                     <div className="flex items-center justify-between mb-2">
@@ -625,6 +636,65 @@ const BusinessDetails = () => {
                             <p className="text-[11px] text-gray-500">
                                 Works directly via Chrome Web Bluetooth on BLE printers (58mm/80mm). For older Classic Bluetooth printers on Android, use the <b>RawBT (Android)</b> button on any invoice.
                             </p>
+                        </div>
+
+                        {/* Sweet Shop / Bakery Dual-Part Counter Token Slip */}
+                        <div className="border-t pt-4 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold uppercase text-gray-700">
+                                    Sweet Shop / Counter Token Dual Slip
+                                </span>
+                                <span
+                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                        profileForm.enable_token_slip
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-gray-100 text-gray-500'
+                                    }`}
+                                >
+                                    {profileForm.enable_token_slip ? 'Enabled' : 'Disabled'}
+                                </span>
+                            </div>
+                            <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={Boolean(profileForm.enable_token_slip)}
+                                    onChange={(e) =>
+                                        setProfileForm({ ...profileForm, enable_token_slip: e.target.checked })
+                                    }
+                                    className="accent-orange-600"
+                                />
+                                Enable Dual-Part Token Receipt (Customer Bill + Counter Delivery Stub)
+                            </label>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-gray-500 uppercase mb-1">
+                                    Counter Stub Title
+                                </label>
+                                <input
+                                    type="text"
+                                    value={profileForm.token_counter_label}
+                                    onChange={(e) =>
+                                        setProfileForm({ ...profileForm, token_counter_label: e.target.value })
+                                    }
+                                    placeholder="e.g. SWEET COUNTER COPY / KITCHEN KOT"
+                                    className="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm uppercase"
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                disabled={savingProfile}
+                                className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                            >
+                                <Save size={14} /> {savingProfile ? 'Saving...' : 'Save Token Slip Setting'}
+                            </button>
+                            {profileMessage && (
+                                <p
+                                    className={`text-xs font-bold ${
+                                        profileMessage.type === 'success' ? 'text-emerald-700' : 'text-red-600'
+                                    }`}
+                                >
+                                    {profileMessage.text}
+                                </p>
+                            )}
                         </div>
                     </div>
                 </div>
