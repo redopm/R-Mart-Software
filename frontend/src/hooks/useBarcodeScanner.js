@@ -1,41 +1,66 @@
 import { useEffect, useRef } from 'react';
 
-const useBarcodeScanner = (onScan) => {
+export function playBeep() {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1040, ctx.currentTime);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.08);
+        setTimeout(() => ctx.close().catch(() => {}), 150);
+    } catch {
+        // Ignore audio restrictions
+    }
+}
+
+const useBarcodeScanner = (onScan, enabled = true) => {
     const barcodeBuffer = useRef('');
     const lastKeyTime = useRef(Date.now());
 
     useEffect(() => {
+        if (!enabled) return;
+
         const handleKeyDown = (e) => {
-            // Only ignore if the user is explicitly focused on an input field 
-            // EXCEPT for when we WANT the scanner to type into it (we handle that gracefully)
-            
+            const activeEl = document.activeElement;
+            const isInput = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT');
+            const isPosSearch = activeEl?.dataset?.posSearch === 'true';
+
+            // If user is typing inside a modal/form input (NOT the main POS search bar), don't hijack unless very rapid scan burst
             const currentTime = Date.now();
-            
-            // Barcode scanners emulate a keyboard, but type extremely fast.
-            // If the time between keystrokes is more than 50ms, it's likely a human typing.
-            // So we clear the buffer to start fresh.
-            if (currentTime - lastKeyTime.current > 50) {
+            const gap = currentTime - lastKeyTime.current;
+            if (gap > 50) {
                 barcodeBuffer.current = '';
             }
-            
             lastKeyTime.current = currentTime;
 
-            // When the scanner finishes, it always ends with 'Enter'
+            if (isInput && !isPosSearch && gap > 35 && e.key !== 'Enter') {
+                return;
+            }
+
             if (e.key === 'Enter') {
-                if (barcodeBuffer.current.length > 3) {
-                    e.preventDefault(); // Stop form submissions if any
-                    onScan(barcodeBuffer.current);
+                if (barcodeBuffer.current.length > 3 && !isPosSearch) {
+                    e.preventDefault();
+                    const scanned = barcodeBuffer.current;
+                    barcodeBuffer.current = '';
+                    onScan(scanned);
+                } else {
+                    barcodeBuffer.current = '';
                 }
-                barcodeBuffer.current = '';
-            } else if (e.key.length === 1) { 
-                // Only collect alphanumeric characters
+            } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
                 barcodeBuffer.current += e.key;
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [onScan]);
+    }, [onScan, enabled]);
 };
 
 export default useBarcodeScanner;

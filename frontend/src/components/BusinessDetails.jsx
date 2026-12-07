@@ -1,0 +1,484 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+    Settings,
+    Store,
+    CreditCard,
+    UploadCloud,
+    Download,
+    AlertCircle,
+    CheckCircle2,
+    Save,
+    Crown,
+} from 'lucide-react';
+import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { startYearlySubscriptionCheckout } from '../utils/razorpay';
+
+const BusinessDetails = () => {
+    const { shopProfile, refreshShopProfile } = useAuth();
+
+    // Editable Shop Profile state
+    const [profileForm, setProfileForm] = useState({
+        name: import.meta.env.VITE_STORE_NAME || 'CHHOTASHOP SUPERMART',
+        phone: import.meta.env.VITE_STORE_PHONE || '',
+        address: import.meta.env.VITE_STORE_ADDRESS || '',
+        gstin: import.meta.env.VITE_STORE_GSTIN || '',
+        fssai: import.meta.env.VITE_STORE_FSSAI || '',
+        cin: import.meta.env.VITE_STORE_CIN || '',
+        upi_id: import.meta.env.VITE_UPI_ID || '',
+        upi_merchant_name: import.meta.env.VITE_UPI_MERCHANT_NAME || '',
+        default_gst_rate: 5.0,
+        invoice_prefix: 'INV',
+        receipt_footer: '*** THANK YOU VISIT AGAIN ***',
+    });
+    const [savingProfile, setSavingProfile] = useState(false);
+    const [profileMessage, setProfileMessage] = useState(null);
+
+    // Billing state
+    const [billingStatus, setBillingStatus] = useState(null);
+    const [upgrading, setUpgrading] = useState(false);
+
+    // CSV Bulk Upload state (preserved)
+    const [file, setFile] = useState(null);
+    const [isUploading, setIsUploading] = useState(false);
+    const [uploadResult, setUploadResult] = useState(null);
+    const fileInputRef = useRef(null);
+
+    const loadDetails = async () => {
+        try {
+            const [pRes, bRes] = await Promise.all([
+                api.get('/shop/profile'),
+                api.get('/billing/status'),
+            ]);
+            const p = pRes.data;
+            setProfileForm({
+                name: p.name || '',
+                phone: p.phone || '',
+                address: p.address || '',
+                gstin: p.gstin || '',
+                fssai: p.fssai || '',
+                cin: p.cin || '',
+                upi_id: p.upi_id || '',
+                upi_merchant_name: p.upi_merchant_name || '',
+                default_gst_rate: p.default_gst_rate ?? 5.0,
+                invoice_prefix: p.invoice_prefix || 'INV',
+                receipt_footer: p.receipt_footer || '*** THANK YOU VISIT AGAIN ***',
+            });
+            setBillingStatus(bRes.data);
+        } catch (err) {
+            if (shopProfile) {
+                setProfileForm((prev) => ({ ...prev, ...shopProfile }));
+            }
+        }
+    };
+
+    useEffect(() => {
+        loadDetails();
+    }, []);
+
+    const handleSaveProfile = async (e) => {
+        e.preventDefault();
+        setSavingProfile(true);
+        setProfileMessage(null);
+        try {
+            await api.put('/shop/profile', {
+                ...profileForm,
+                default_gst_rate: parseFloat(profileForm.default_gst_rate) || 0,
+            });
+            await refreshShopProfile();
+            setProfileMessage({ type: 'success', text: 'Store profile & UPI settings saved!' });
+        } catch (err) {
+            setProfileMessage({
+                type: 'error',
+                text: err.response?.data?.detail || 'Failed to save store profile',
+            });
+        } finally {
+            setSavingProfile(false);
+        }
+    };
+
+    const handleUpgradeYearly = async () => {
+        setUpgrading(true);
+        await startYearlySubscriptionCheckout({
+            onSuccess: async (statusData) => {
+                setBillingStatus(statusData);
+                await refreshShopProfile();
+                setUpgrading(false);
+                alert('Yearly Pro Subscription activated!');
+            },
+            onError: (msg) => {
+                setUpgrading(false);
+                alert(msg);
+            },
+        });
+    };
+
+    const handleFileChange = (e) => {
+        const selected = e.target.files[0];
+        if (selected && selected.name.endsWith('.csv')) {
+            setFile(selected);
+            setUploadResult(null);
+        } else {
+            alert('Please select a valid .csv file');
+        }
+    };
+
+    const handleUpload = async () => {
+        if (!file) return;
+        setIsUploading(true);
+        setUploadResult(null);
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        try {
+            const response = await api.post('/products/bulk-upload', formData, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            });
+            setUploadResult({ type: 'success', data: response.data });
+            setFile(null);
+        } catch (error) {
+            console.error('Upload failed', error);
+            setUploadResult({
+                type: 'error',
+                message: error.response?.data?.detail?.message || error.response?.data?.detail || 'Upload failed. Please check the CSV format.',
+            });
+        } finally {
+            setIsUploading(false);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+    };
+
+    const handleDownloadTemplate = async () => {
+        try {
+            const response = await api.get('/products/csv-template', { responseType: 'blob' });
+            const url = window.URL.createObjectURL(new Blob([response.data]));
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', 'inventory_template.csv');
+            document.body.appendChild(link);
+            link.click();
+            link.parentNode.removeChild(link);
+        } catch (error) {
+            console.error('Download failed', error);
+        }
+    };
+
+    return (
+        <div className="h-full flex flex-col bg-gray-50 p-6 overflow-y-auto">
+            <div className="mb-6">
+                <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Business Details & Subscription</h1>
+                <p className="text-sm text-gray-500 mt-1">Manage your store GST invoice header, UPI QR settings, plan, and CSV inventory</p>
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-6xl">
+                {/* Store Profile */}
+                <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
+                    <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-orange-100 text-orange-600 rounded-lg flex items-center justify-center">
+                                <Store size={20} />
+                            </div>
+                            <h2 className="text-lg font-bold text-gray-800">Store Profile (Invoice Header)</h2>
+                        </div>
+                    </div>
+
+                    {profileMessage && (
+                        <div
+                            className={`p-3 rounded-lg text-xs font-bold border ${
+                                profileMessage.type === 'success'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                    : 'bg-red-50 border-red-200 text-red-700'
+                            }`}
+                        >
+                            {profileMessage.text}
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div className="sm:col-span-2">
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Store Name *</label>
+                            <input
+                                type="text"
+                                required
+                                value={profileForm.name}
+                                onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm font-medium focus:ring-2 focus:ring-orange-500 outline-none"
+                            />
+                        </div>
+                        <div className="sm:col-span-2">
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Address</label>
+                            <textarea
+                                value={profileForm.address}
+                                onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm h-16 resize-none focus:ring-2 focus:ring-orange-500 outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Store Phone</label>
+                            <input
+                                type="text"
+                                value={profileForm.phone}
+                                onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">GSTIN</label>
+                            <input
+                                type="text"
+                                value={profileForm.gstin}
+                                onChange={(e) => setProfileForm({ ...profileForm, gstin: e.target.value })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm uppercase focus:ring-2 focus:ring-orange-500 outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">FSSAI No</label>
+                            <input
+                                type="text"
+                                value={profileForm.fssai}
+                                onChange={(e) => setProfileForm({ ...profileForm, fssai: e.target.value })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Default GST %</label>
+                            <input
+                                type="number"
+                                step="0.1"
+                                value={profileForm.default_gst_rate}
+                                onChange={(e) => setProfileForm({ ...profileForm, default_gst_rate: e.target.value })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Invoice Prefix</label>
+                            <input
+                                type="text"
+                                value={profileForm.invoice_prefix}
+                                onChange={(e) => setProfileForm({ ...profileForm, invoice_prefix: e.target.value })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm uppercase focus:ring-2 focus:ring-orange-500 outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Receipt Footer</label>
+                            <input
+                                type="text"
+                                value={profileForm.receipt_footer}
+                                onChange={(e) => setProfileForm({ ...profileForm, receipt_footer: e.target.value })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                {/* Right Column: UPI + Subscription */}
+                <div className="space-y-6">
+                    <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-green-100 text-green-600 rounded-lg flex items-center justify-center">
+                                <CreditCard size={20} />
+                            </div>
+                            <h2 className="text-lg font-bold text-gray-800">Digital Payments (UPI QR)</h2>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Merchant UPI ID (VPA)</label>
+                                <input
+                                    type="text"
+                                    value={profileForm.upi_id}
+                                    onChange={(e) => setProfileForm({ ...profileForm, upi_id: e.target.value })}
+                                    placeholder="e.g. 9588038150@upi"
+                                    className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">UPI Merchant Name</label>
+                                <input
+                                    type="text"
+                                    value={profileForm.upi_merchant_name}
+                                    onChange={(e) => setProfileForm({ ...profileForm, upi_merchant_name: e.target.value })}
+                                    className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                                />
+                            </div>
+                        </div>
+                        <button
+                            type="submit"
+                            disabled={savingProfile}
+                            className="w-full py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-bold text-sm flex items-center justify-center gap-2 shadow transition"
+                        >
+                            <Save size={16} />
+                            {savingProfile ? 'Saving...' : 'Save Store & UPI Settings'}
+                        </button>
+                    </div>
+
+                    {/* Subscription Card */}
+                    <div className="bg-white p-6 rounded-xl border border-orange-200 shadow-sm space-y-4">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 bg-amber-100 text-amber-600 rounded-lg flex items-center justify-center">
+                                    <Crown size={20} />
+                                </div>
+                                <div>
+                                    <h2 className="text-lg font-bold text-gray-800">ChhotaShop Subscription</h2>
+                                    <p className="text-xs text-gray-500">
+                                        Status:{' '}
+                                        <span className="font-bold uppercase text-orange-600">
+                                            {billingStatus?.effective_status || 'trialing'}
+                                        </span>
+                                        {billingStatus?.is_active && ` • ${billingStatus.days_remaining} days left`}
+                                    </p>
+                                </div>
+                            </div>
+                            <span className="text-sm font-black text-gray-800">
+                                ₹{(billingStatus?.yearly_price_inr || 2999).toLocaleString('en-IN')}/yr
+                            </span>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={handleUpgradeYearly}
+                            disabled={upgrading}
+                            className="w-full py-2.5 bg-gray-900 hover:bg-black text-white rounded-lg font-bold text-sm shadow transition"
+                        >
+                            {upgrading
+                                ? 'Opening Razorpay...'
+                                : billingStatus?.effective_status === 'active'
+                                ? 'Extend Yearly Plan (+1 Year)'
+                                : `Upgrade to Yearly Pro (₹${(billingStatus?.yearly_price_inr || 2999).toLocaleString('en-IN')}/yr)`}
+                        </button>
+
+                        {billingStatus?.payments?.length > 0 && (
+                            <div className="border-t pt-3">
+                                <p className="text-[11px] font-bold text-gray-400 uppercase mb-1.5">Recent License Payments</p>
+                                <div className="space-y-1 max-h-28 overflow-y-auto text-xs">
+                                    {billingStatus.payments.map((p) => (
+                                        <div key={p.id} className="flex justify-between text-gray-600">
+                                            <span>{p.razorpay_payment_id || p.razorpay_order_id}</span>
+                                            <span className="font-bold">
+                                                ₹{(p.amount_paise / 100).toFixed(0)} ({p.status})
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </form>
+
+            {/* Bulk Inventory Upload (Preserved 100%) */}
+            <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm max-w-6xl mt-6">
+                <div className="flex items-center justify-between mb-6 border-b border-gray-100 pb-4">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center">
+                            <UploadCloud size={20} />
+                        </div>
+                        <div>
+                            <h2 className="text-lg font-bold text-gray-800">Bulk Inventory Upload</h2>
+                            <p className="text-xs text-gray-500 font-medium">Add or update thousands of products instantly via CSV</p>
+                        </div>
+                    </div>
+                    <button
+                        onClick={handleDownloadTemplate}
+                        className="flex items-center gap-2 px-4 py-2 bg-gray-50 text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-100 transition-colors text-sm font-semibold shadow-sm"
+                    >
+                        <Download size={16} />
+                        Download Template
+                    </button>
+                </div>
+
+                <div className="space-y-4 max-w-2xl mx-auto">
+                    {uploadResult && (
+                        <div
+                            className={`p-4 rounded-lg border flex items-start gap-3 ${
+                                uploadResult.type === 'success'
+                                    ? 'bg-green-50 border-green-200 text-green-800'
+                                    : 'bg-red-50 border-red-200 text-red-800'
+                            }`}
+                        >
+                            {uploadResult.type === 'success' ? (
+                                <CheckCircle2 className="mt-0.5 shrink-0" size={18} />
+                            ) : (
+                                <AlertCircle className="mt-0.5 shrink-0" size={18} />
+                            )}
+                            <div>
+                                <h4 className="font-bold text-sm">
+                                    {uploadResult.type === 'success'
+                                        ? `Successfully processed ${uploadResult.data.success_count} items!`
+                                        : 'Upload Failed'}
+                                </h4>
+                                {uploadResult.type === 'error' && <p className="text-xs mt-1">{uploadResult.message}</p>}
+                                {uploadResult.type === 'success' && uploadResult.data.errors?.length > 0 && (
+                                    <div className="mt-2 space-y-1">
+                                        <p className="text-xs font-semibold text-amber-600">Warnings/Skipped rows:</p>
+                                        <ul className="text-xs opacity-80 list-disc pl-4">
+                                            {uploadResult.data.errors.slice(0, 5).map((err, i) => (
+                                                <li key={i}>{err}</li>
+                                            ))}
+                                            {uploadResult.data.errors.length > 5 && (
+                                                <li>...and {uploadResult.data.errors.length - 5} more</li>
+                                            )}
+                                        </ul>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    <div
+                        className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center text-center transition-colors ${
+                            file
+                                ? 'border-blue-400 bg-blue-50/50'
+                                : 'border-gray-300 hover:border-gray-400 bg-gray-50 hover:bg-gray-100'
+                        }`}
+                    >
+                        <input
+                            type="file"
+                            accept=".csv"
+                            className="hidden"
+                            ref={fileInputRef}
+                            onChange={handleFileChange}
+                        />
+
+                        <UploadCloud size={40} className={file ? 'text-blue-500 mb-3' : 'text-gray-400 mb-3'} />
+
+                        <h3 className="font-bold text-gray-800 mb-1">
+                            {file ? file.name : 'Drag & Drop CSV file here'}
+                        </h3>
+                        <p className="text-xs text-gray-500 max-w-xs mx-auto">
+                            Ensure your file matches the template headers. Maximum file size 5MB.
+                        </p>
+
+                        <div className="mt-6 flex gap-3">
+                            <button
+                                onClick={() => fileInputRef.current?.click()}
+                                className="px-5 py-2.5 bg-white border border-gray-200 text-gray-700 font-semibold rounded-lg shadow-sm hover:bg-gray-50 text-sm transition-colors"
+                            >
+                                Browse Files
+                            </button>
+                            {file && (
+                                <button
+                                    onClick={handleUpload}
+                                    disabled={isUploading}
+                                    className="px-5 py-2.5 bg-blue-600 text-white font-bold rounded-lg shadow-sm shadow-blue-500/30 hover:bg-blue-700 text-sm transition-colors disabled:opacity-50 flex items-center gap-2"
+                                >
+                                    {isUploading ? (
+                                        <>
+                                            <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                            Uploading...
+                                        </>
+                                    ) : (
+                                        'Start Import'
+                                    )}
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default BusinessDetails;

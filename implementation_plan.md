@@ -1,76 +1,71 @@
+# ChhotaShop Ultimate ERP: 10-Day Master Blueprint
+
+This document translates the massive, enterprise-grade feature list (comparable to Zoho POS & Inventory) into a structured 10-day implementation plan. The goal is to build these features meticulously, understanding every detail, over the course of the next 10 days.
+
+---
+
+## 🏗️ The Foundation (Already Completed)
+Before starting Day 1, we acknowledge the stable features already in production:
+*   Secure Firebase Authentication with SQLite syncing.
+*   React SPA Dashboard Layout (Sidebar navigation).
+*   High-speed Barcode Scanner interception.
+*   Dynamic UPI QR Code generation.
+*   Bulk CSV Inventory Upload Engine.
+
+---
+
+## 🗓️ Phase 1: Advanced Inventory Management (Days 1-2)
+**Goal:** Transform the basic product list into a sophisticated, multi-warehouse inventory engine.
+*   **Item Groups (Variants):** Support for sizes, colors, and brands under a single parent SKU.
+*   **Serial and Batch Tracking:** Critical for FMCG. Track manufacturing/expiry dates and enforce FIFO (First-In-First-Out).
+*   **Unit Management:** Support for selling in pieces, kg, grams, bundles, and sacks.
+*   **Composite Items (Kitting):** Bundling multiple items into a single promotional kit (e.g., Diwali Hampers).
+*   **Transfer Orders & Adjustments:** Logging stock movement between Godown (Basement) and Retail Floor, and handling damages/shrinkage.
+
+## 🗓️ Phase 2: Full Purchase & Wholesale Lifecycle (Days 3-4)
+**Goal:** Manage suppliers, stock acquisition, and B2B orders.
+*   **Vendor Management:** Track suppliers, outstanding balances, and purchase history.
+*   **Purchase Orders (PO) & Bills:** Convert low-stock alerts into POs, receive stock, and record vendor bills.
+*   **Price Lists & Tiers:** Dynamic pricing engines where rates switch automatically from Retail to Wholesale (e.g., buying >10 pieces gets a 15% discount).
+*   **Wholesale Fulfillment:** Backorders, Dropshipments, and Picklists for Godown staff to fulfill massive orders.
+
+## 🗓️ Phase 3: Ultimate POS Enhancements (Days 5-6)
+**Goal:** Make the billing counter bulletproof and lightning-fast.
+*   **Offline Billing Mode:** Implement Service Workers to cache the app and IndexedDB to save bills locally when the internet drops, auto-syncing when reconnected.
+*   **Smart Counter Features:** Hold & Recall Bills (pause a large customer to bill a quick one), Session & Cash Tracking (opening/closing cash drawer balances).
+*   **Advanced Hardware Support:** APIs for digital Weighing Machines and Customer Pole Displays.
+*   **Returns & Refunds:** Proper Credit Notes and inventory restock logic on returns.
+
+## 🗓️ Phase 4: Tax Engine & Multi-Channel Sales (Day 7)
+**Goal:** Compliance and expanding sales horizons.
+*   **Tax Management:** Automated CGST/SGST/IGST breakdown at the line-item level. Handle tax exemptions dynamically.
+*   **Orders & Documents:** Convert Sales Orders to Delivery Challans and Invoices.
+*   **E-Way Bills & Shipping:** Integrate with shipping carriers (Aftership) and generate E-Way Bills for inter-state B2B wholesale.
+
+## 🗓️ Phase 5: Dashboards, Reports, & Integrations (Days 8-9)
+**Goal:** The CEO's viewpoint and communication layers.
+*   **Real-time Analytics:** Populate the Reports dashboard with Sales vs Purchase, Receivables, Payables, and Dead Stock analytics.
+*   **Custom Activity Log:** Audit trails showing exactly which staff member altered a bill or stock quantity.
+*   **WhatsApp & SMS APIs:** Trigger instant PDF invoice delivery to customers on checkout.
+*   **Payment Gateways & Accounting:** Hooks for Razorpay and integrations to export data to Tally/Zoho Books.
+
+## 🗓️ Phase 6: Customization & Automation (Day 10)
+**Goal:** Making the ERP flexible for the next 10 years of business growth.
+*   **Dynamic Document Templates:** Drag-and-drop or HTML editors to customize Invoice and Email PDFs.
+*   **Automated Workflows:** Rules engine (e.g., "If stock < 5 AND category == Grocery, email Supplier X").
+*   **Custom Fields & Modules:** Ability to add ad-hoc data fields to products without changing the core database schema.
+*   **Webhooks:** Outbound logic for external integrations.
 
 
-## Proposed Changes: Phase 2.5 (Full Procure-to-Pay Enterprise Parity)
-
-Based on the Enterprise life-cycle schemas provided, the Purchasing module must be vastly expanded to track the exact financial mapping from ordering goods to paying the vendor.
-
-### 1. Navigation & UI Restructure (`frontend/src/components/Layout.jsx`)
-- Collapse the standalone "Vendors" and "Purchase Orders" into a single dropdown menu labeled **Purchases**.
-- Sub-menus: `Vendors`, `Purchase Orders`, `Purchase Receives`, `Bills`, `Payments Made`, `Vendor Credits`.
-
-### 2. Expanded Database Models (`backend/models.py`)
-- **Vendor (Expanded)**: Add exhaustive CRM fields: `salutation`, `first_name`, `last_name`, `company_name`, `display_name`, `work_phone`, `mobile_phone`, `pan`, `msme_registered`, `currency`, `payment_terms`, `website_url`, `bank_details_json`.
-- **Bill & BillItem**: (Converts a Received PO into a financial liability). Tracks `vendor_id`, `po_id`, `bill_number`, `bill_date`, `due_date`, `sub_total`, `discount_percent`, `tds`, `tcs`, `adjustment`, `total`, `status` (Open, Partially Paid, Paid).
-- **PaymentMade**: Tracks actual money sent to physical vendors. `vendor_id`, `bill_id`, `payment_mode` (ACH/Check/Manual), `amount`, `payment_date`.
-- **VendorCredit**: Tracks returned goods or financial rebates from vendors. `vendor_id`, `credit_note_number`, `amount`, `status` (Open, Applied, Refunded).
-
-### 3. API Routers Customization
-- **Vendors**: Upgrade schemas and CRUD to accept 20+ new fields.
-- **Purchases (POs)**: Add complex discounting, TDS/TCS, and adjustment math to the PO schemas.
-- **Bills & Payments**: Create new router `routers/bills.py` to handle the `Convert PO -> Bill` and `Pay Bill` actions.
-
-### 4. Frontend Ecosystem
-- **Vendors.jsx**: Build a massive multi-section form matching Enterprise expectations (Primary Contact, Other Details, Bank Details, PAN/MSME tracking).
-- **PurchaseOrders.jsx**: Upgrade PO forms to include Sub Total, Discount (%), TDS, TCS, Adjustments.
-- **Bills.jsx**: New UI to map received goods into a structured due-date invoice.
-- **PaymentsMade.jsx**: New UI to register manual/ACH money transfers against Bills.
-
-## Verification Plan
-### Automated Tests
-- Validate that creating a Payment correctly reduces the associated Bill's `balance_due`.
-- Validate that POs calculate `total_amount` correctly by applying Discount %, TDS, TCS, and flat Adjustments.
-
-### Manual Verification
-1. User tests creating a Vendor with full MSME and PAN details.
-2. User tests the full pipeline: `Raise PO -> Receive Goods -> Convert to Bill -> Record Payment`.
-
-Real-time Dashboard: Tumhare phone par dikhega ki aaj dukan par kitni sale hui, kitna cash aaya aur kitna udhaar gaya.
-
-3. Database Blueprint (For your AI Agent)
-Bhai, tumne jo list di hai, uska "Heart" ye database hoga. Jab tum Antigravity agent se code karwaoge, toh ye schema use karna:
-
-SQL
--- 1. Inventory & Variants
-CREATE TABLE items (
-    id SERIAL PRIMARY KEY,
-    name VARCHAR(255),
-    sku VARCHAR(50) UNIQUE,
-    category_id INTEGER,
-    has_variants BOOLEAN DEFAULT FALSE,
-    current_stock DECIMAL(10,2),
-    reorder_point DECIMAL(10,2) -- Low stock alert
-);
-
--- 2. Multi-Tier Pricing (Retail vs Wholesale)
-CREATE TABLE price_lists (
-    id SERIAL PRIMARY KEY,
-    item_id INTEGER REFERENCES items(id),
-    min_qty INTEGER,
-    price_per_unit DECIMAL(10,2),
-    tier_name VARCHAR(50) -- 'Retail', 'Wholesale Level 1', etc.
-);
-
--- 3. Batch Tracking (Expiry)
-CREATE TABLE batches (
-    id SERIAL PRIMARY KEY,
-    item_id INTEGER REFERENCES items(id),
-    batch_no VARCHAR(100),
-    expiry_date DATE,
-    cost_price DECIMAL(10,2)
-);
-🚀 Implementation Plan (Step-by-Step)
-Phase 1 (Agla 1 hafta): Core Inventory aur Retail POS (Windows/Android app view in React).
-
-Phase 2: Wholesale module, Tax calculation (GST), aur Purchase Orders.
-
-Phase 3: Reports, Dashboards aur WhatsApp/Email automation.
+Sales
+Customers
+Orders
+Invoices
+Payments Received
+Packages
+Shipments
+Returns
+Credit Notes
+Delivery Challan
+Sessions
+Conflicts

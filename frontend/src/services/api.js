@@ -2,7 +2,7 @@ import axios from 'axios';
 import { auth } from '../firebase';
 
 const api = axios.create({
-    baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api',
+    baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api',
 });
 
 // Add a request interceptor to inject the Firebase token
@@ -11,7 +11,6 @@ api.interceptors.request.use(
         const user = auth.currentUser;
         if (user) {
             try {
-                // getIdToken(false) = use cached token, only refresh if expired
                 const token = await user.getIdToken(false);
                 config.headers.Authorization = `Bearer ${token}`;
             } catch (tokenError) {
@@ -25,5 +24,19 @@ api.interceptors.request.use(
     }
 );
 
-// NO auto-logout on 401. Let the calling component handle the error message.
+// Notify UI when subscription gate returns HTTP 402; do NOT auto-logout on 401
+api.interceptors.response.use(
+    (response) => response,
+    (error) => {
+        if (error.response?.status === 402) {
+            window.dispatchEvent(
+                new CustomEvent('chhotashop:subscription-required', {
+                    detail: error.response.data?.detail || {},
+                })
+            );
+        }
+        return Promise.reject(error);
+    }
+);
+
 export default api;

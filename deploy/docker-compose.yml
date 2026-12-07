@@ -1,0 +1,72 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: chhotashop_db
+      POSTGRES_USER: chhota_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMeStrong2026}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chhota_admin -d chhotashop_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ../backend/.env
+    environment:
+      DATABASE_URL: postgresql://chhota_admin:${POSTGRES_PASSWORD:-ChangeMeStrong2026}@db:5432/chhotashop_db
+      FIREBASE_CREDENTIALS_PATH: /app/firebase-adminsdk.json
+    volumes:
+      - ../backend/chhotashop0-firebase-adminsdk-fbsvc-3fdfa865bf.json:/app/firebase-adminsdk.json:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: /api
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certbot_www:/var/www/certbot
+      - letsencrypt:/etc/letsencrypt
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-ChangeMeStrong2026}
+    volumes:
+      - ../backend/backups:/backups
+    entrypoint: >
+      sh -c 'while true; do
+        STAMP=$$(date +%Y%m%d_%H%M%S);
+        pg_dump -h db -U chhota_admin chhotashop_db | gzip > /backups/chhotashop_pg_$$STAMP.sql.gz;
+        find /backups -type f -name "*.gz" -mtime +30 -delete;
+        sleep 86400;
+      done'
+
+volumes:
+  pgdata:
+  certbot_www:
+  letsencrypt:

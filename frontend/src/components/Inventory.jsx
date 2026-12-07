@@ -1,0 +1,1270 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+    Plus,
+    Tag,
+    Layers,
+    Search,
+    Edit2,
+    Trash2,
+    History,
+    X,
+    Wrench,
+    FileText,
+    Image as ImageIcon,
+    MoreVertical,
+    Download,
+    Upload,
+    RefreshCw,
+    LayoutGrid,
+    List,
+    CalendarClock,
+    Boxes,
+    Barcode,
+} from 'lucide-react';
+import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import BarcodeLabelModal from './BarcodeLabelModal';
+
+const Inventory = () => {
+    const { shopProfile } = useAuth();
+    const [activeTab, setActiveTab] = useState('items'); // 'items' | 'categories' | 'adjustments' | 'batches' | 'groups'
+    const [loading, setLoading] = useState(true);
+    const [viewMode, setViewMode] = useState('list');
+    const [searchTerm, setSearchTerm] = useState('');
+    const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
+    const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false);
+    const [uploadFile, setUploadFile] = useState(null);
+
+    // Data records
+    const [products, setProducts] = useState([]);
+    const [categories, setCategories] = useState([]);
+    const [adjustments, setAdjustments] = useState([]);
+    const [vendors, setVendors] = useState([]);
+    const [batches, setBatches] = useState([]);
+    const [itemGroups, setItemGroups] = useState([]);
+
+    // Modals
+    const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+    const [editingProductId, setEditingProductId] = useState(null);
+    const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+    const [isAdjustmentModalOpen, setIsAdjustmentModalOpen] = useState(false);
+    const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+    const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
+    const [labelModalProducts, setLabelModalProducts] = useState(null);
+
+    const [categoryForm, setCategoryForm] = useState({ name: '', parent_id: '', image_url: '' });
+    const [batchForm, setBatchForm] = useState({ product_id: '', batch_number: '', mfg_date: '', expiry_date: '', quantity: 1 });
+    const [groupForm, setGroupForm] = useState({ name: '', category_id: '', description: '' });
+
+    const initialProductForm = {
+        item_type: 'Goods',
+        name: '',
+        barcode: '',
+        sku: '',
+        category_id: '',
+        group_id: '',
+        brand: '',
+        manufacturer: '',
+        hsn_code: '',
+        gst_rate: 5,
+        unit: 'pcs',
+        is_returnable: true,
+        weight: 0,
+        dimensions: '',
+        cost_price: 0,
+        mrp: 0,
+        retail_price: 0,
+        wholesale_price: 0,
+        inventory_account: 'Inventory Asset',
+        preferred_vendor_id: '',
+        stock_qty: 0,
+        min_stock_alert: 5,
+        is_composite: false,
+        composite_components: [],
+    };
+    const [productForm, setProductForm] = useState(initialProductForm);
+
+    const initialAdjustmentForm = {
+        mode: 'Quantity',
+        reference_number: '',
+        date: new Date().toISOString().split('T')[0],
+        account: 'Cost of Goods Sold',
+        reason: 'Stock audit',
+        description: '',
+        file_attachments: '',
+        items: [{ product_id: '', qty_available: 0, new_qty_on_hand: 0, qty_adjusted: 0 }],
+    };
+    const [adjustmentForm, setAdjustmentForm] = useState(initialAdjustmentForm);
+
+    const fetchAll = async () => {
+        setLoading(true);
+        try {
+            const [prodRes, catRes, adjRes, venRes, batchRes, grpRes] = await Promise.all([
+                api.get('/products/?limit=500'),
+                api.get('/categories/'),
+                api.get('/inventory/adjustments'),
+                api.get('/vendors/'),
+                api.get('/batches/'),
+                api.get('/item-groups/'),
+            ]);
+            setProducts(prodRes.data || []);
+            setCategories(catRes.data || []);
+            setAdjustments(adjRes.data || []);
+            setVendors(venRes.data || []);
+            setBatches(batchRes.data || []);
+            setItemGroups(grpRes.data || []);
+        } catch (error) {
+            console.error('Failed to fetch inventory dashboard data', error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchAll();
+    }, []);
+
+    const q = searchTerm.trim().toLowerCase();
+    const filteredProducts = useMemo(() => {
+        if (!q) return products;
+        return products.filter(
+            (p) =>
+                (p.name || '').toLowerCase().includes(q) ||
+                (p.sku || '').toLowerCase().includes(q) ||
+                (p.barcode || '').toLowerCase().includes(q) ||
+                (p.brand || '').toLowerCase().includes(q)
+        );
+    }, [products, q]);
+
+    const filteredCategories = useMemo(
+        () => (!q ? categories : categories.filter((c) => (c.name || '').toLowerCase().includes(q))),
+        [categories, q]
+    );
+    const filteredAdjustments = useMemo(
+        () =>
+            !q
+                ? adjustments
+                : adjustments.filter(
+                      (a) =>
+                          (a.reason || '').toLowerCase().includes(q) ||
+                          (a.reference_number || '').toLowerCase().includes(q)
+                  ),
+        [adjustments, q]
+    );
+    const filteredBatches = useMemo(
+        () =>
+            !q
+                ? batches
+                : batches.filter(
+                      (b) =>
+                          (b.product_name || '').toLowerCase().includes(q) ||
+                          (b.batch_number || '').toLowerCase().includes(q)
+                  ),
+        [batches, q]
+    );
+    const filteredGroups = useMemo(
+        () => (!q ? itemGroups : itemGroups.filter((g) => (g.name || '').toLowerCase().includes(q))),
+        [itemGroups, q]
+    );
+
+    const openCreateProduct = () => {
+        setEditingProductId(null);
+        setProductForm(initialProductForm);
+        setIsProductModalOpen(true);
+    };
+
+    const openEditProduct = (p) => {
+        setEditingProductId(p.id);
+        setProductForm({
+            ...initialProductForm,
+            item_type: p.item_type || 'Goods',
+            name: p.name || '',
+            barcode: p.barcode || '',
+            sku: p.sku || '',
+            category_id: p.category_id || '',
+            group_id: p.group_id || '',
+            brand: p.brand || '',
+            manufacturer: p.manufacturer || '',
+            hsn_code: p.hsn_code || '',
+            gst_rate: p.gst_rate ?? 5,
+            unit: p.unit || 'pcs',
+            is_returnable: p.is_returnable ?? true,
+            weight: p.weight || 0,
+            dimensions: p.dimensions || '',
+            cost_price: p.cost_price || 0,
+            mrp: p.mrp || 0,
+            retail_price: p.retail_price || 0,
+            wholesale_price: p.wholesale_price || 0,
+            inventory_account: p.inventory_account || 'Inventory Asset',
+            preferred_vendor_id: p.preferred_vendor_id || '',
+            stock_qty: p.stock_qty || 0,
+            min_stock_alert: p.min_stock_alert ?? 5,
+            is_composite: p.is_composite || false,
+            composite_components: p.composite_components || [],
+        });
+        setIsProductModalOpen(true);
+    };
+
+    const saveProduct = async (e) => {
+        e.preventDefault();
+        try {
+            const payload = {
+                ...productForm,
+                barcode: productForm.barcode?.trim() || null,
+                sku: productForm.sku?.trim() || null,
+                hsn_code: productForm.hsn_code?.trim() || null,
+                gst_rate: parseFloat(productForm.gst_rate) || 0,
+                category_id: productForm.category_id ? parseInt(productForm.category_id, 10) : null,
+                group_id: productForm.group_id ? parseInt(productForm.group_id, 10) : null,
+                preferred_vendor_id: productForm.preferred_vendor_id ? parseInt(productForm.preferred_vendor_id, 10) : null,
+                mrp: productForm.mrp ? parseFloat(productForm.mrp) : null,
+                cost_price: parseFloat(productForm.cost_price) || 0,
+                retail_price: parseFloat(productForm.retail_price) || 0,
+                wholesale_price: parseFloat(productForm.wholesale_price) || 0,
+                stock_qty: parseInt(productForm.stock_qty, 10) || 0,
+                min_stock_alert: parseInt(productForm.min_stock_alert, 10) || 5,
+                weight: productForm.weight ? parseFloat(productForm.weight) : null,
+            };
+
+            if (editingProductId) {
+                await api.put(`/products/${editingProductId}`, payload);
+                alert('Product Updated!');
+            } else {
+                await api.post('/products/', payload);
+                alert('Enterprise Item Saved!');
+            }
+            setIsProductModalOpen(false);
+            setEditingProductId(null);
+            setProductForm(initialProductForm);
+            fetchAll();
+        } catch (error) {
+            alert('Error saving product: ' + (error.response?.data?.detail || 'Unknown error'));
+        }
+    };
+
+    const handleDeleteProduct = async (p) => {
+        if (!window.confirm(`Delete "${p.name}"?`)) return;
+        try {
+            await api.delete(`/products/${p.id}`);
+            fetchAll();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Cannot delete product');
+        }
+    };
+
+    const saveCategory = async (e) => {
+        e.preventDefault();
+        try {
+            const payload = { ...categoryForm };
+            if (!payload.parent_id) delete payload.parent_id;
+            await api.post('/categories/', payload);
+            setIsCategoryModalOpen(false);
+            setCategoryForm({ name: '', parent_id: '', image_url: '' });
+            fetchAll();
+        } catch {
+            alert('Error saving category.');
+        }
+    };
+
+    const saveBatch = async (e) => {
+        e.preventDefault();
+        if (!batchForm.product_id) return alert('Select a product');
+        try {
+            await api.post(`/products/${batchForm.product_id}/batches/`, {
+                batch_number: batchForm.batch_number.trim(),
+                mfg_date: batchForm.mfg_date || null,
+                expiry_date: batchForm.expiry_date || null,
+                quantity: parseInt(batchForm.quantity, 10) || 1,
+            });
+            setIsBatchModalOpen(false);
+            setBatchForm({ product_id: '', batch_number: '', mfg_date: '', expiry_date: '', quantity: 1 });
+            fetchAll();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to add batch');
+        }
+    };
+
+    const saveItemGroup = async (e) => {
+        e.preventDefault();
+        try {
+            await api.post('/item-groups/', {
+                name: groupForm.name.trim(),
+                category_id: groupForm.category_id ? parseInt(groupForm.category_id, 10) : null,
+                description: groupForm.description || null,
+            });
+            setIsGroupModalOpen(false);
+            setGroupForm({ name: '', category_id: '', description: '' });
+            fetchAll();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to create group');
+        }
+    };
+
+    const deleteItemGroup = async (id) => {
+        if (!window.confirm('Delete this Item Group?')) return;
+        try {
+            await api.delete(`/item-groups/${id}`);
+            fetchAll();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to delete group');
+        }
+    };
+
+    const saveAdjustment = async (e) => {
+        e.preventDefault();
+        try {
+            if (adjustmentForm.items.some((i) => !i.product_id)) {
+                return alert('Please select a product for all adjustment rows.');
+            }
+            await api.post('/inventory/adjust', adjustmentForm);
+            alert('Inventory Audit Adjustment Completed!');
+            setIsAdjustmentModalOpen(false);
+            setAdjustmentForm(initialAdjustmentForm);
+            fetchAll();
+        } catch (error) {
+            alert('Adjustment Failed: ' + (error.response?.data?.detail || 'Validation Error'));
+        }
+    };
+
+    const handleBulkUpload = async (e) => {
+        e.preventDefault();
+        if (!uploadFile) return alert('Please select a CSV file first');
+
+        const formData = new FormData();
+        formData.append('file', uploadFile);
+
+        try {
+            const res = await api.post('/products/bulk-upload', formData, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            });
+            alert(`Upload Success! Imported ${res.data.success_count} items. Errors: ${res.data.errors.length}`);
+            setIsBulkUploadModalOpen(false);
+            setUploadFile(null);
+            fetchAll();
+        } catch (error) {
+            alert('Upload failed: ' + (error.response?.data?.detail || 'Unknown error'));
+        }
+    };
+
+    const downloadTemplate = async () => {
+        try {
+            const response = await api.get('/products/csv-template', { responseType: 'blob' });
+            const url = window.URL.createObjectURL(new Blob([response.data]));
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', 'inventory_template.csv');
+            document.body.appendChild(link);
+            link.click();
+            link.parentNode.removeChild(link);
+        } catch {
+            alert('Failed to download CSV template');
+        }
+    };
+
+    return (
+        <div className="h-full flex flex-col bg-gray-50 p-6 overflow-hidden">
+            {/* Header */}
+            <div className="flex flex-wrap justify-between items-end gap-3 mb-5 shrink-0">
+                <div>
+                    <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Enterprise Inventory</h1>
+                    <p className="text-sm text-gray-500 mt-1">
+                        Manage Items, HSN/GST, Batches &amp; Expiry, Item Groups, Barcode Stickers &amp; Adjustments
+                    </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    {activeTab === 'categories' && (
+                        <button
+                            onClick={() => setIsCategoryModalOpen(true)}
+                            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 font-bold text-sm"
+                        >
+                            <Layers size={18} /> New Category
+                        </button>
+                    )}
+                    {activeTab === 'adjustments' && (
+                        <button
+                            onClick={() => setIsAdjustmentModalOpen(true)}
+                            className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg shadow hover:bg-red-700 font-bold text-sm"
+                        >
+                            <Wrench size={18} /> New Adjustment
+                        </button>
+                    )}
+                    {activeTab === 'batches' && (
+                        <button
+                            onClick={() => setIsBatchModalOpen(true)}
+                            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg shadow hover:bg-emerald-700 font-bold text-sm"
+                        >
+                            <CalendarClock size={18} /> Add Batch
+                        </button>
+                    )}
+                    {activeTab === 'groups' && (
+                        <button
+                            onClick={() => setIsGroupModalOpen(true)}
+                            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg shadow hover:bg-indigo-700 font-bold text-sm"
+                        >
+                            <Boxes size={18} /> New Item Group
+                        </button>
+                    )}
+                    {activeTab === 'items' && (
+                        <>
+                            <button
+                                onClick={() => setLabelModalProducts(filteredProducts)}
+                                className="flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg shadow-sm hover:bg-gray-50 font-bold text-sm"
+                            >
+                                <Barcode size={17} /> Print Labels
+                            </button>
+                            <button
+                                onClick={openCreateProduct}
+                                className="flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg shadow hover:bg-orange-700 font-bold text-sm"
+                            >
+                                <Plus size={18} /> New Item
+                            </button>
+                        </>
+                    )}
+
+                    {/* Action Menu */}
+                    <div className="relative">
+                        <button
+                            onClick={() => setIsActionMenuOpen(!isActionMenuOpen)}
+                            className="p-2 bg-white border border-gray-200 text-gray-600 rounded-lg shadow-sm hover:bg-gray-50 transition-colors"
+                        >
+                            <MoreVertical size={20} />
+                        </button>
+                        {isActionMenuOpen && (
+                            <div className="absolute right-0 mt-2 w-56 bg-white border border-gray-100 rounded-xl shadow-xl z-50 overflow-hidden text-sm">
+                                <button
+                                    onClick={() => {
+                                        setIsBulkUploadModalOpen(true);
+                                        setIsActionMenuOpen(false);
+                                    }}
+                                    className="w-full text-left px-4 py-3 hover:bg-gray-50 flex items-center gap-3 text-gray-700 font-medium border-b border-gray-50"
+                                >
+                                    <Upload size={16} className="text-gray-400" /> Import Items (CSV)
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        downloadTemplate();
+                                        setIsActionMenuOpen(false);
+                                    }}
+                                    className="w-full text-left px-4 py-3 hover:bg-gray-50 flex items-center gap-3 text-gray-700 font-medium border-b border-gray-50"
+                                >
+                                    <Download size={16} className="text-gray-400" /> Download CSV Template
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        fetchAll();
+                                        setIsActionMenuOpen(false);
+                                    }}
+                                    className="w-full text-left px-4 py-3 hover:bg-gray-50 flex items-center gap-3 text-gray-700 font-medium"
+                                >
+                                    <RefreshCw size={16} className="text-gray-400" /> Refresh List
+                                </button>
+                            </div>
+                        )}
+                        {isActionMenuOpen && <div className="fixed inset-0 z-40" onClick={() => setIsActionMenuOpen(false)}></div>}
+                    </div>
+                </div>
+            </div>
+
+            {/* Top Navigation Tabs */}
+            <div className="flex overflow-x-auto border-b border-gray-200 mb-5 shrink-0">
+                <button
+                    onClick={() => setActiveTab('items')}
+                    className={`px-5 py-2.5 font-semibold text-sm border-b-2 transition-colors whitespace-nowrap ${
+                        activeTab === 'items' ? 'border-orange-500 text-orange-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+                    }`}
+                >
+                    Items ({products.length})
+                </button>
+                <button
+                    onClick={() => setActiveTab('batches')}
+                    className={`px-5 py-2.5 font-semibold text-sm border-b-2 transition-colors whitespace-nowrap ${
+                        activeTab === 'batches' ? 'border-emerald-500 text-emerald-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+                    }`}
+                >
+                    Batches &amp; Expiry ({batches.length})
+                </button>
+                <button
+                    onClick={() => setActiveTab('groups')}
+                    className={`px-5 py-2.5 font-semibold text-sm border-b-2 transition-colors whitespace-nowrap ${
+                        activeTab === 'groups' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+                    }`}
+                >
+                    Item Groups ({itemGroups.length})
+                </button>
+                <button
+                    onClick={() => setActiveTab('categories')}
+                    className={`px-5 py-2.5 font-semibold text-sm border-b-2 transition-colors whitespace-nowrap ${
+                        activeTab === 'categories' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+                    }`}
+                >
+                    Categories ({categories.length})
+                </button>
+                <button
+                    onClick={() => setActiveTab('adjustments')}
+                    className={`px-5 py-2.5 font-semibold text-sm border-b-2 transition-colors whitespace-nowrap ${
+                        activeTab === 'adjustments' ? 'border-red-500 text-red-600' : 'border-transparent text-gray-500 hover:text-gray-700'
+                    }`}
+                >
+                    Adjustments Log ({adjustments.length})
+                </button>
+            </div>
+
+            {/* Datagrid Area */}
+            <div className="flex-1 bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
+                <div className="p-3.5 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
+                    <div className="relative max-w-md w-full">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+                        <input
+                            type="text"
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            placeholder="Search by name, SKU, barcode, batch..."
+                            className="w-full pl-10 pr-4 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
+                        />
+                    </div>
+                    {activeTab === 'items' && (
+                        <div className="flex bg-gray-200 p-1 rounded-lg ml-4">
+                            <button
+                                onClick={() => setViewMode('list')}
+                                className={`p-1.5 rounded-md transition-colors ${
+                                    viewMode === 'list' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
+                                }`}
+                            >
+                                <List size={18} />
+                            </button>
+                            <button
+                                onClick={() => setViewMode('grid')}
+                                className={`p-1.5 rounded-md transition-colors ${
+                                    viewMode === 'grid' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
+                                }`}
+                            >
+                                <LayoutGrid size={18} />
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-4">
+                    {loading ? (
+                        <div className="text-center text-gray-400 py-10">Loading Data...</div>
+                    ) : (
+                        <table className="w-full text-left border-collapse">
+                            <thead>
+                                <tr className="text-xs font-bold text-gray-400 uppercase tracking-widest border-b border-gray-200">
+                                    {activeTab === 'items' && (
+                                        <>
+                                            <th className="pb-3 pl-4">Item Details</th>
+                                            <th className="pb-3">Barcode / SKU</th>
+                                            <th className="pb-3">HSN / GST</th>
+                                            <th className="pb-3">Stock</th>
+                                            <th className="pb-3">Cost / Price</th>
+                                            <th className="pb-3 text-right pr-4">Actions</th>
+                                        </>
+                                    )}
+                                    {activeTab === 'batches' && (
+                                        <>
+                                            <th className="pb-3 pl-4">Product</th>
+                                            <th className="pb-3">Batch #</th>
+                                            <th className="pb-3">MFG Date</th>
+                                            <th className="pb-3">Expiry</th>
+                                            <th className="pb-3 text-right pr-4">Qty</th>
+                                        </>
+                                    )}
+                                    {activeTab === 'groups' && (
+                                        <>
+                                            <th className="pb-3 pl-4">Group Name</th>
+                                            <th className="pb-3">Description</th>
+                                            <th className="pb-3 text-right pr-4">Actions</th>
+                                        </>
+                                    )}
+                                    {activeTab === 'categories' && (
+                                        <>
+                                            <th className="pb-3 pl-4">Category Name</th>
+                                            <th className="pb-3">Parent Hierarchy</th>
+                                        </>
+                                    )}
+                                    {activeTab === 'adjustments' && (
+                                        <>
+                                            <th className="pb-3 pl-4">Date</th>
+                                            <th className="pb-3">Reason</th>
+                                            <th className="pb-3">Mode</th>
+                                            <th className="pb-3 text-right pr-4">Ref Number</th>
+                                        </>
+                                    )}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {activeTab === 'items' &&
+                                    viewMode === 'list' &&
+                                    filteredProducts.map((p) => (
+                                        <tr key={p.id} className="border-b border-gray-50 hover:bg-orange-50/30">
+                                            <td className="py-3 pl-4">
+                                                <p className="font-bold text-gray-800">{p.name}</p>
+                                                <p className="text-xs text-gray-500">
+                                                    {p.brand ? `${p.brand} • ` : ''}
+                                                    {p.item_type}
+                                                </p>
+                                            </td>
+                                            <td className="py-3 text-xs text-gray-600">
+                                                <div>{p.barcode || '-'}</div>
+                                                <div className="text-gray-400">{p.sku || ''}</div>
+                                            </td>
+                                            <td className="py-3 text-xs text-gray-600">
+                                                <div>HSN: {p.hsn_code || '-'}</div>
+                                                <div className="text-indigo-600 font-bold">GST {p.gst_rate ?? 5}%</div>
+                                            </td>
+                                            <td className="py-3 text-sm font-bold text-gray-800">
+                                                <span className={p.stock_qty <= p.min_stock_alert ? 'text-red-600' : ''}>
+                                                    {p.stock_qty} {p.unit}
+                                                </span>
+                                            </td>
+                                            <td className="py-3 text-xs text-gray-600">
+                                                <div className="font-bold text-gray-900">Retail: ₹{p.retail_price}</div>
+                                                <div>WS: ₹{p.wholesale_price} | Cost: ₹{p.cost_price}</div>
+                                            </td>
+                                            <td className="py-3 text-right pr-4">
+                                                <div className="inline-flex items-center gap-2">
+                                                    <button
+                                                        onClick={() => setLabelModalProducts([p])}
+                                                        className="text-gray-600 hover:text-orange-600 p-1 rounded"
+                                                        title="Print Barcode Sticker"
+                                                    >
+                                                        <Barcode size={16} />
+                                                    </button>
+                                                    <button
+                                                        onClick={() => openEditProduct(p)}
+                                                        className="text-blue-600 hover:underline text-xs font-bold flex items-center gap-1"
+                                                    >
+                                                        <Edit2 size={14} /> Edit
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDeleteProduct(p)}
+                                                        className="text-red-500 hover:text-red-700 p-1 rounded"
+                                                        title="Delete"
+                                                    >
+                                                        <Trash2 size={15} />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+
+                                {activeTab === 'items' && viewMode === 'grid' && (
+                                    <tr>
+                                        <td colSpan="6" className="p-4">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                                                {filteredProducts.map((p) => (
+                                                    <div
+                                                        key={p.id}
+                                                        className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm hover:shadow-md transition-all"
+                                                    >
+                                                        <div className="w-full h-24 bg-gray-100 rounded-lg mb-3 flex items-center justify-center text-gray-300">
+                                                            <ImageIcon size={36} />
+                                                        </div>
+                                                        <h3 className="font-bold text-gray-800 truncate">{p.name}</h3>
+                                                        <p className="text-xs text-gray-500 mb-2">
+                                                            {p.barcode || p.sku || 'No code'} | GST {p.gst_rate ?? 5}%
+                                                        </p>
+                                                        <div className="flex justify-between items-end mt-2">
+                                                            <div>
+                                                                <p className="text-[10px] text-gray-400 uppercase font-bold">Stock</p>
+                                                                <p className="font-extrabold text-orange-600">
+                                                                    {p.stock_qty} <span className="text-xs font-normal text-gray-500">{p.unit}</span>
+                                                                </p>
+                                                            </div>
+                                                            <div className="text-right">
+                                                                <p className="text-xs font-bold text-gray-800">₹{p.retail_price}</p>
+                                                                <button
+                                                                    onClick={() => openEditProduct(p)}
+                                                                    className="text-xs font-bold text-blue-600 hover:underline mt-0.5"
+                                                                >
+                                                                    Edit
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                )}
+
+                                {activeTab === 'batches' &&
+                                    filteredBatches.map((b) => (
+                                        <tr key={b.id} className="border-b border-gray-50 hover:bg-emerald-50/30">
+                                            <td className="py-3 pl-4 font-bold text-gray-800">{b.product_name}</td>
+                                            <td className="py-3 text-sm font-mono text-gray-700">{b.batch_number}</td>
+                                            <td className="py-3 text-xs text-gray-500">{b.mfg_date || '-'}</td>
+                                            <td className="py-3 text-xs">
+                                                {b.expiry_date ? (
+                                                    <span
+                                                        className={`px-2 py-0.5 rounded-full font-bold ${
+                                                            b.days_left <= 0
+                                                                ? 'bg-red-100 text-red-700'
+                                                                : b.days_left <= 30
+                                                                ? 'bg-amber-100 text-amber-800'
+                                                                : 'bg-emerald-100 text-emerald-700'
+                                                        }`}
+                                                    >
+                                                        {b.expiry_date} ({b.days_left <= 0 ? 'Expired' : `${b.days_left}d left`})
+                                                    </span>
+                                                ) : (
+                                                    '-'
+                                                )}
+                                            </td>
+                                            <td className="py-3 text-right pr-4 font-bold text-gray-900">{b.quantity}</td>
+                                        </tr>
+                                    ))}
+
+                                {activeTab === 'groups' &&
+                                    filteredGroups.map((g) => (
+                                        <tr key={g.id} className="border-b border-gray-50 hover:bg-indigo-50/30">
+                                            <td className="py-3 pl-4 font-bold text-gray-800">{g.name}</td>
+                                            <td className="py-3 text-sm text-gray-500">{g.description || '-'}</td>
+                                            <td className="py-3 text-right pr-4">
+                                                <button
+                                                    onClick={() => deleteItemGroup(g.id)}
+                                                    className="text-red-500 hover:underline text-xs font-bold"
+                                                >
+                                                    Delete
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+
+                                {activeTab === 'categories' &&
+                                    filteredCategories.map((c) => (
+                                        <tr key={c.id} className="border-b border-gray-50 hover:bg-blue-50/30">
+                                            <td className="py-3 pl-4 font-bold text-gray-800 flex items-center gap-2">
+                                                <Layers size={16} className="text-blue-400" /> {c.name}
+                                            </td>
+                                            <td className="py-3 text-sm text-gray-500">
+                                                {c.parent_id ? `Child of ID ${c.parent_id}` : 'Primary Category'}
+                                            </td>
+                                        </tr>
+                                    ))}
+
+                                {activeTab === 'adjustments' &&
+                                    filteredAdjustments.map((a) => (
+                                        <tr key={a.id} className="border-b border-gray-50 hover:bg-red-50/30">
+                                            <td className="py-3 pl-4 font-bold text-gray-800 flex items-center gap-2">
+                                                <History size={16} className="text-red-400" /> {a.date}
+                                            </td>
+                                            <td className="py-3 text-sm font-medium text-gray-700">{a.reason}</td>
+                                            <td className="py-3 text-sm">
+                                                <span className="px-2 py-1 bg-gray-100 rounded text-gray-600 font-bold text-xs">{a.mode}</span>
+                                            </td>
+                                            <td className="py-3 text-sm text-gray-500 text-right pr-4">{a.reference_number || '-'}</td>
+                                        </tr>
+                                    ))}
+                            </tbody>
+                        </table>
+                    )}
+                </div>
+            </div>
+
+            {/* 1. Category Modal */}
+            {isCategoryModalOpen && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden p-6">
+                        <h2 className="text-xl font-bold mb-4">Add Category</h2>
+                        <form onSubmit={saveCategory} className="space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Category Name</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={categoryForm.name}
+                                    onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
+                                    className="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Parent Category</label>
+                                <select
+                                    value={categoryForm.parent_id}
+                                    onChange={(e) => setCategoryForm({ ...categoryForm, parent_id: e.target.value })}
+                                    className="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500"
+                                >
+                                    <option value="">-- None (Primary Category) --</option>
+                                    {categories.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                            {c.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="pt-4 flex justify-end gap-2">
+                                <button type="button" onClick={() => setIsCategoryModalOpen(false)} className="px-4 py-2 bg-gray-100 rounded text-sm font-bold">
+                                    Cancel
+                                </button>
+                                <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded text-sm font-bold shadow-lg">
+                                    Save Category
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* 2. Batch Modal */}
+            {isBatchModalOpen && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-6">
+                        <div className="flex justify-between items-center mb-4">
+                            <h2 className="text-lg font-bold">Add Product Batch &amp; Expiry</h2>
+                            <button onClick={() => setIsBatchModalOpen(false)}><X size={20} /></button>
+                        </div>
+                        <form onSubmit={saveBatch} className="space-y-3.5">
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Product *</label>
+                                <select
+                                    required
+                                    value={batchForm.product_id}
+                                    onChange={(e) => setBatchForm({ ...batchForm, product_id: e.target.value })}
+                                    className="w-full border p-2 rounded text-sm"
+                                >
+                                    <option value="">Select Product</option>
+                                    {products.map((p) => (
+                                        <option key={p.id} value={p.id}>{p.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Batch Number *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={batchForm.batch_number}
+                                    onChange={(e) => setBatchForm({ ...batchForm, batch_number: e.target.value })}
+                                    className="w-full border p-2 rounded text-sm"
+                                    placeholder="e.g. BATCH-DEC26"
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">MFG Date</label>
+                                    <input
+                                        type="date"
+                                        value={batchForm.mfg_date}
+                                        onChange={(e) => setBatchForm({ ...batchForm, mfg_date: e.target.value })}
+                                        className="w-full border p-2 rounded text-sm"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Expiry Date</label>
+                                    <input
+                                        type="date"
+                                        value={batchForm.expiry_date}
+                                        onChange={(e) => setBatchForm({ ...batchForm, expiry_date: e.target.value })}
+                                        className="w-full border p-2 rounded text-sm"
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Quantity Added *</label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    required
+                                    value={batchForm.quantity}
+                                    onChange={(e) => setBatchForm({ ...batchForm, quantity: e.target.value })}
+                                    className="w-full border p-2 rounded text-sm font-bold"
+                                />
+                            </div>
+                            <div className="pt-2 flex justify-end gap-2">
+                                <button type="button" onClick={() => setIsBatchModalOpen(false)} className="px-4 py-2 bg-gray-100 rounded text-sm font-bold">Cancel</button>
+                                <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded text-sm font-bold">Save Batch</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* 3. Item Group Modal */}
+            {isGroupModalOpen && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-6">
+                        <div className="flex justify-between items-center mb-4">
+                            <h2 className="text-lg font-bold">New Item Group (Variants)</h2>
+                            <button onClick={() => setIsGroupModalOpen(false)}><X size={20} /></button>
+                        </div>
+                        <form onSubmit={saveItemGroup} className="space-y-3.5">
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Group Name *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={groupForm.name}
+                                    onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
+                                    className="w-full border p-2 rounded text-sm"
+                                    placeholder="e.g. Basmati Rice Variants / Cotton T-Shirt"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Category</label>
+                                <select
+                                    value={groupForm.category_id}
+                                    onChange={(e) => setGroupForm({ ...groupForm, category_id: e.target.value })}
+                                    className="w-full border p-2 rounded text-sm"
+                                >
+                                    <option value="">Optional</option>
+                                    {categories.map((c) => (
+                                        <option key={c.id} value={c.id}>{c.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Description</label>
+                                <input
+                                    type="text"
+                                    value={groupForm.description}
+                                    onChange={(e) => setGroupForm({ ...groupForm, description: e.target.value })}
+                                    className="w-full border p-2 rounded text-sm"
+                                />
+                            </div>
+                            <div className="pt-2 flex justify-end gap-2">
+                                <button type="button" onClick={() => setIsGroupModalOpen(false)} className="px-4 py-2 bg-gray-100 rounded text-sm font-bold">Cancel</button>
+                                <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded text-sm font-bold">Save Group</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* 4. Bulk Upload Modal */}
+            {isBulkUploadModalOpen && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden p-6">
+                        <div className="flex justify-between items-center border-b pb-3 mb-4">
+                            <h2 className="text-xl font-bold flex items-center gap-2"><Upload className="text-blue-500" /> Import Items</h2>
+                            <button onClick={() => setIsBulkUploadModalOpen(false)} className="text-gray-400 hover:text-red-500"><X size={20} /></button>
+                        </div>
+                        <div className="mb-6 space-y-4">
+                            <p className="text-sm text-gray-600">You can bulk import products using a strictly formatted CSV file.</p>
+                            <button
+                                onClick={downloadTemplate}
+                                className="w-full px-4 py-2 border-2 border-dashed border-blue-200 text-blue-600 font-bold rounded-lg hover:bg-blue-50 flex items-center justify-center gap-2 transition-colors"
+                            >
+                                <Download size={16} /> Download Starter Template
+                            </button>
+                        </div>
+                        <form onSubmit={handleBulkUpload} className="space-y-4">
+                            <div className="p-4 border border-gray-200 rounded-lg bg-gray-50">
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-2">Upload Completed CSV</label>
+                                <input
+                                    type="file"
+                                    accept=".csv"
+                                    required
+                                    onChange={(e) => setUploadFile(e.target.files[0])}
+                                    className="w-full text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
+                                />
+                            </div>
+                            <div className="pt-2 flex justify-end gap-2 text-sm font-bold">
+                                <button type="button" onClick={() => setIsBulkUploadModalOpen(false)} className="px-5 py-2.5 bg-gray-100 rounded-lg text-gray-600 hover:bg-gray-200">
+                                    Cancel
+                                </button>
+                                <button type="submit" className="px-5 py-2.5 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700">
+                                    Begin Import
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* 5. Product Create/Edit Modal */}
+            {isProductModalOpen && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center py-8 px-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-full flex flex-col">
+                        <div className="p-4 border-b flex justify-between items-center bg-gray-50 shrink-0">
+                            <h2 className="text-xl font-bold flex items-center gap-2">
+                                <Tag className="text-orange-500" /> {editingProductId ? 'Edit Item' : 'New Enterprise Item'}
+                            </h2>
+                            <button onClick={() => setIsProductModalOpen(false)} className="text-gray-400 hover:text-red-500"><X size={24} /></button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-6 bg-gray-50/30">
+                            <form id="productForm" onSubmit={saveProduct} className="max-w-3xl mx-auto space-y-6">
+                                <section className="p-5 bg-white border border-gray-200 rounded-xl shadow-sm">
+                                    <h3 className="text-base font-bold text-gray-800 border-b pb-2 mb-4">Item Details</h3>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div className="col-span-2 flex gap-4">
+                                            <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
+                                                <input type="radio" value="Goods" checked={productForm.item_type === 'Goods'} onChange={(e) => setProductForm({ ...productForm, item_type: e.target.value })} /> Goods
+                                            </label>
+                                            <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
+                                                <input type="radio" value="Service" checked={productForm.item_type === 'Service'} onChange={(e) => setProductForm({ ...productForm, item_type: e.target.value })} /> Service
+                                            </label>
+                                        </div>
+                                        <div className="col-span-2 md:col-span-1">
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Item Name *</label>
+                                            <input type="text" required value={productForm.name} onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} className="w-full border p-2 rounded focus:ring-2 focus:ring-orange-500" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Barcode</label>
+                                            <input type="text" value={productForm.barcode} onChange={(e) => setProductForm({ ...productForm, barcode: e.target.value })} className="w-full border p-2 rounded focus:ring-2 focus:ring-orange-500" placeholder="Scan or type barcode" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">SKU</label>
+                                            <input type="text" value={productForm.sku} onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })} className="w-full border p-2 rounded" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Unit *</label>
+                                            <select value={productForm.unit} onChange={(e) => setProductForm({ ...productForm, unit: e.target.value })} className="w-full border p-2 rounded">
+                                                <option value="pcs">Pieces (pcs)</option>
+                                                <option value="kg">Kilograms (kg)</option>
+                                                <option value="gram">Grams (gram)</option>
+                                                <option value="ltr">Litre (ltr)</option>
+                                                <option value="pack">Pack</option>
+                                                <option value="box">Box</option>
+                                                <option value="sack">Sack</option>
+                                                <option value="bag">Bag</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">HSN Code</label>
+                                            <input type="text" value={productForm.hsn_code} onChange={(e) => setProductForm({ ...productForm, hsn_code: e.target.value })} className="w-full border p-2 rounded" placeholder="e.g. 1006" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">GST Rate (%)</label>
+                                            <select value={productForm.gst_rate} onChange={(e) => setProductForm({ ...productForm, gst_rate: parseFloat(e.target.value) })} className="w-full border p-2 rounded">
+                                                <option value="0">0% (Exempt)</option>
+                                                <option value="5">5%</option>
+                                                <option value="12">12%</option>
+                                                <option value="18">18%</option>
+                                                <option value="28">28%</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Category</label>
+                                            <select value={productForm.category_id} onChange={(e) => setProductForm({ ...productForm, category_id: e.target.value })} className="w-full border p-2 rounded">
+                                                <option value="">Select Category</option>
+                                                {categories.map((c) => (
+                                                    <option key={c.id} value={c.id}>{c.name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Item Group</label>
+                                            <select value={productForm.group_id} onChange={(e) => setProductForm({ ...productForm, group_id: e.target.value })} className="w-full border p-2 rounded">
+                                                <option value="">Standalone Item</option>
+                                                {itemGroups.map((g) => (
+                                                    <option key={g.id} value={g.id}>{g.name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Brand</label>
+                                            <input type="text" value={productForm.brand} onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })} className="w-full border p-2 rounded" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Manufacturer</label>
+                                            <input type="text" value={productForm.manufacturer} onChange={(e) => setProductForm({ ...productForm, manufacturer: e.target.value })} className="w-full border p-2 rounded" />
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <section className="p-5 bg-white border border-gray-200 rounded-xl shadow-sm space-y-3.5">
+                                        <h3 className="text-base font-bold text-gray-800 border-b pb-2">Sales Information</h3>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Selling Price (Retail) *</label>
+                                            <input type="number" step="0.01" required value={productForm.retail_price} onChange={(e) => setProductForm({ ...productForm, retail_price: e.target.value })} className="w-full border p-2 rounded" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Selling Price (Wholesale)</label>
+                                            <input type="number" step="0.01" value={productForm.wholesale_price} onChange={(e) => setProductForm({ ...productForm, wholesale_price: e.target.value })} className="w-full border p-2 rounded" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">MRP</label>
+                                            <input type="number" step="0.01" value={productForm.mrp} onChange={(e) => setProductForm({ ...productForm, mrp: e.target.value })} className="w-full border p-2 rounded" />
+                                        </div>
+                                    </section>
+                                    <section className="p-5 bg-white border border-gray-200 rounded-xl shadow-sm space-y-3.5">
+                                        <h3 className="text-base font-bold text-gray-800 border-b pb-2">Purchase &amp; Stock</h3>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Cost Price *</label>
+                                            <input type="number" step="0.01" required value={productForm.cost_price} onChange={(e) => setProductForm({ ...productForm, cost_price: e.target.value })} className="w-full border p-2 rounded" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Preferred Vendor</label>
+                                            <select value={productForm.preferred_vendor_id} onChange={(e) => setProductForm({ ...productForm, preferred_vendor_id: e.target.value })} className="w-full border p-2 rounded">
+                                                <option value="">Select Vendor</option>
+                                                {vendors.map((v) => (
+                                                    <option key={v.id} value={v.id}>{v.display_name || v.name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Stock Qty</label>
+                                                <input type="number" value={productForm.stock_qty} onChange={(e) => setProductForm({ ...productForm, stock_qty: e.target.value })} className="w-full border p-2 rounded" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Min Alert</label>
+                                                <input type="number" value={productForm.min_stock_alert} onChange={(e) => setProductForm({ ...productForm, min_stock_alert: e.target.value })} className="w-full border p-2 rounded" />
+                                            </div>
+                                        </div>
+                                    </section>
+                                </div>
+                            </form>
+                        </div>
+                        <div className="p-4 border-t bg-gray-50 flex justify-end gap-3 shrink-0">
+                            <button onClick={() => setIsProductModalOpen(false)} className="px-6 py-2.5 rounded-lg font-bold text-gray-600 hover:bg-white border shadow-sm">
+                                Cancel
+                            </button>
+                            <button type="submit" form="productForm" className="px-6 py-2.5 bg-orange-600 text-white rounded-lg font-bold shadow-lg hover:bg-orange-700">
+                                {editingProductId ? 'Update Item' : 'Save Item'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* 6. Master Adjustment Form */}
+            {isAdjustmentModalOpen && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex justify-center py-6 px-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-5xl h-full flex flex-col">
+                        <div className="p-4 border-b bg-red-50 flex justify-between items-center shrink-0">
+                            <h2 className="text-xl font-bold flex items-center gap-2 text-red-900"><FileText className="text-red-600" /> New Adjustment</h2>
+                            <button onClick={() => setIsAdjustmentModalOpen(false)} className="text-red-400 hover:text-red-700"><X size={24} /></button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-6 bg-gray-50/50 space-y-6">
+                            <div className="flex gap-8 border-b pb-4">
+                                <label className="flex items-center gap-2 cursor-pointer font-bold text-gray-700">
+                                    <input type="radio" value="Quantity" checked={adjustmentForm.mode === 'Quantity'} onChange={(e) => setAdjustmentForm({ ...adjustmentForm, mode: e.target.value })} /> Quantity Adjustment
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer font-bold text-gray-700">
+                                    <input type="radio" value="Value" checked={adjustmentForm.mode === 'Value'} onChange={(e) => setAdjustmentForm({ ...adjustmentForm, mode: e.target.value })} /> Value Adjustment
+                                </label>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-6">
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Reference Number</label>
+                                    <input type="text" value={adjustmentForm.reference_number} onChange={(e) => setAdjustmentForm({ ...adjustmentForm, reference_number: e.target.value })} className="w-full border p-2 rounded" />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Date *</label>
+                                    <input type="date" required value={adjustmentForm.date} onChange={(e) => setAdjustmentForm({ ...adjustmentForm, date: e.target.value })} className="w-full border p-2 rounded" />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Account *</label>
+                                    <input type="text" value={adjustmentForm.account} disabled className="w-full border p-2 rounded bg-gray-100 text-gray-600" />
+                                </div>
+                                <div className="col-span-3">
+                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Reason *</label>
+                                    <input type="text" required value={adjustmentForm.reason} onChange={(e) => setAdjustmentForm({ ...adjustmentForm, reason: e.target.value })} placeholder="e.g. Stock on fire, Theft, Auditing" className="w-full border p-2 rounded" />
+                                </div>
+                            </div>
+
+                            <div className="bg-white border rounded-xl overflow-hidden shadow-sm">
+                                <h3 className="bg-gray-100 px-4 py-3 font-bold text-sm text-gray-700 border-b">Item Table</h3>
+                                <table className="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr className="text-xs font-bold text-gray-500 uppercase border-b bg-gray-50">
+                                            <th className="p-3">Item Details</th>
+                                            <th className="p-3 w-32">Qty Available</th>
+                                            <th className="p-3 w-32">New QTY on Hand</th>
+                                            <th className="p-3 w-32">Qty Adjusted</th>
+                                            <th className="p-3 w-10"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {adjustmentForm.items.map((item, idx) => (
+                                            <tr key={idx} className="border-b">
+                                                <td className="p-3">
+                                                    <select
+                                                        required
+                                                        value={item.product_id}
+                                                        onChange={(e) => {
+                                                            const pId = parseInt(e.target.value, 10);
+                                                            const prod = products.find((p) => p.id === pId);
+                                                            const newArr = [...adjustmentForm.items];
+                                                            newArr[idx].product_id = pId;
+                                                            newArr[idx].qty_available = prod ? prod.stock_qty : 0;
+                                                            newArr[idx].new_qty_on_hand = prod ? prod.stock_qty : 0;
+                                                            newArr[idx].qty_adjusted = 0;
+                                                            setAdjustmentForm({ ...adjustmentForm, items: newArr });
+                                                        }}
+                                                        className="w-full border rounded p-2 text-sm"
+                                                    >
+                                                        <option value="">Select an Item</option>
+                                                        {products.map((p) => (
+                                                            <option key={p.id} value={p.id}>{p.name}</option>
+                                                        ))}
+                                                    </select>
+                                                </td>
+                                                <td className="p-3 bg-gray-50 text-center font-medium">{item.qty_available}</td>
+                                                <td className="p-3">
+                                                    <input
+                                                        type="number"
+                                                        required
+                                                        value={item.new_qty_on_hand}
+                                                        onChange={(e) => {
+                                                            const nq = parseInt(e.target.value || 0, 10);
+                                                            const newArr = [...adjustmentForm.items];
+                                                            newArr[idx].new_qty_on_hand = nq;
+                                                            newArr[idx].qty_adjusted = nq - item.qty_available;
+                                                            setAdjustmentForm({ ...adjustmentForm, items: newArr });
+                                                        }}
+                                                        className="w-full border rounded p-2 text-center text-sm font-bold focus:ring-2 focus:ring-red-500"
+                                                    />
+                                                </td>
+                                                <td className="p-3 text-center font-bold text-sm text-gray-700">
+                                                    {item.qty_adjusted > 0 ? `+${item.qty_adjusted}` : item.qty_adjusted}
+                                                </td>
+                                                <td className="p-3 text-center">
+                                                    <button
+                                                        onClick={() => {
+                                                            const newArr = adjustmentForm.items.filter((_, i) => i !== idx);
+                                                            setAdjustmentForm({ ...adjustmentForm, items: newArr });
+                                                        }}
+                                                        className="text-red-400 hover:bg-red-50 p-1 rounded"
+                                                    >
+                                                        <X size={18} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                                <div className="p-3 border-t bg-gray-50 flex gap-4">
+                                    <button
+                                        onClick={() =>
+                                            setAdjustmentForm({
+                                                ...adjustmentForm,
+                                                items: [...adjustmentForm.items, { product_id: '', qty_available: 0, new_qty_on_hand: 0, qty_adjusted: 0 }],
+                                            })
+                                        }
+                                        className="text-sm font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+                                    >
+                                        + Add another line
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="p-4 border-t bg-white flex justify-end gap-3 shrink-0">
+                            <button onClick={() => setIsAdjustmentModalOpen(false)} className="px-6 py-2.5 rounded-lg font-bold text-gray-600 hover:bg-gray-100 shadow-sm border">
+                                Cancel
+                            </button>
+                            <button onClick={saveAdjustment} className="px-8 py-2.5 bg-red-600 text-white rounded-lg font-bold shadow-lg shadow-red-500/30 hover:bg-red-700">
+                                Apply Adjustment
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {labelModalProducts && (
+                <BarcodeLabelModal
+                    products={labelModalProducts}
+                    shopProfile={shopProfile}
+                    onClose={() => setLabelModalProducts(null)}
+                />
+            )}
+        </div>
+    );
+};
+
+export default Inventory;
