@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../services/api';
-import { Search, Plus, Barcode, WifiOff, Scale } from 'lucide-react';
+import { Search, Plus, Barcode, WifiOff, Scale, Camera } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import useBarcodeScanner, { playBeep } from '../hooks/useBarcodeScanner';
 import { useWeighingScale } from '../hooks/useWeighingScale';
 import { cacheProducts, getCachedProducts } from '../utils/offlineStore';
+import CameraBarcodeScannerModal from './CameraBarcodeScannerModal';
 
 const WEIGHABLE_UNITS = new Set(['kg', 'gram', 'ltr']);
 
@@ -16,6 +17,7 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
     const [isOfflineData, setIsOfflineData] = useState(false);
     const [scanToast, setScanToast] = useState('');
     const [isFlashing, setIsFlashing] = useState(false);
+    const [isCameraOpen, setIsCameraOpen] = useState(false);
     const internalRef = useRef(null);
     const searchInputRef = externalRef || internalRef;
     const debounceRef = useRef(null);
@@ -129,7 +131,7 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
         [products, allCached, addProductWithFeedback, showToast]
     );
 
-    useBarcodeScanner(handleBarcodeScan, scannerEnabled);
+    useBarcodeScanner(handleBarcodeScan, scannerEnabled && !isCameraOpen);
 
     const handleSearch = (e) => {
         const query = e.target.value;
@@ -177,7 +179,7 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
             )}
 
             {/* Search / Barcode Bar */}
-            <div className="p-3.5 border-b border-orange-100 bg-orange-50/60 flex items-center gap-3">
+            <div className="p-3.5 border-b border-orange-100 bg-orange-50/60 flex items-center gap-2.5">
                 <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-orange-400" size={20} />
                     <input
@@ -194,6 +196,15 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
                     />
                     <Barcode className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                 </div>
+                <button
+                    type="button"
+                    onClick={() => setIsCameraOpen(true)}
+                    className="px-3.5 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-sm transition shrink-0"
+                    title="Scan Product Barcode with Mobile Camera"
+                >
+                    <Camera size={18} />
+                    <span className="hidden sm:inline">Camera Scan</span>
+                </button>
                 {isOfflineData && (
                     <span className="px-2.5 py-1.5 bg-amber-100 text-amber-800 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0">
                         <WifiOff size={14} /> Cached
@@ -276,6 +287,19 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
                     </div>
                 )}
             </div>
+
+            {isCameraOpen && (
+                <CameraBarcodeScannerModal
+                    continuous={true}
+                    title="POS Counter Camera Scanner"
+                    lastScanMessage={scanToast}
+                    onScan={handleBarcodeScan}
+                    onClose={() => {
+                        setIsCameraOpen(false);
+                        setTimeout(() => searchInputRef.current?.focus(), 60);
+                    }}
+                />
+            )}
         </div>
     );
 };

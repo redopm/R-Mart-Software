@@ -711,3 +711,24 @@ class ActivityLog(Base):
     entity_id = Column(String, nullable=True)
     details = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class MasterBarcodeCatalog(Base):
+    """Global shared barcode metadata catalog across shops (non-tenant public metadata only)."""
+    __tablename__ = "master_barcode_catalog"
+
+    id = Column(Integer, primary_key=True, index=True)
+    barcode = Column(String, unique=True, index=True, nullable=False)
+    name = Column(String, nullable=False)
+    brand = Column(String, nullable=True)
+    manufacturer = Column(String, nullable=True)
+    category_hint = Column(String, nullable=True)
+    unit = Column(String, default="pcs")
+    weight = Column(Float, nullable=True)
+    hsn_code = Column(String, nullable=True)
+    gst_rate = Column(Float, nullable=True)
+    mrp = Column(Float, nullable=True)
+    image_url = Column(String, nullable=True)
+    source = Column(String, default="community")
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)

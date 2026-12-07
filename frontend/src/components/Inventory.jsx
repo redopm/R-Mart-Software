@@ -20,10 +20,14 @@ import {
     CalendarClock,
     Boxes,
     Barcode,
+    Camera,
+    Sparkles,
+    PackagePlus,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import BarcodeLabelModal from './BarcodeLabelModal';
+import CameraBarcodeScannerModal from './CameraBarcodeScannerModal';
 
 const Inventory = () => {
     const { shopProfile } = useAuth();
@@ -52,6 +56,12 @@ const Inventory = () => {
     const [editingBatchId, setEditingBatchId] = useState(null);
     const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
     const [labelModalProducts, setLabelModalProducts] = useState(null);
+    const [cameraScanTarget, setCameraScanTarget] = useState(null); // null | 'intake' | 'modal'
+    const [lookupBanner, setLookupBanner] = useState(null); // { type, text, imageUrl }
+    const [lookupLoading, setLookupLoading] = useState(false);
+    const [quickRestockProduct, setQuickRestockProduct] = useState(null);
+    const [quickRestockQty, setQuickRestockQty] = useState('1');
+    const [restocking, setRestocking] = useState(false);
 
     const [categoryForm, setCategoryForm] = useState({ name: '', parent_id: '', image_url: '' });
     const [batchForm, setBatchForm] = useState({ product_id: '', batch_number: '', mfg_date: '', expiry_date: '', quantity: 1 });
@@ -170,12 +180,115 @@ const Inventory = () => {
 
     const openCreateProduct = () => {
         setEditingProductId(null);
+        setLookupBanner(null);
         setProductForm(initialProductForm);
         setIsProductModalOpen(true);
     };
 
+    const lookupAndHandleBarcode = async (rawBarcode, { fromProductModal = false } = {}) => {
+        const clean = (rawBarcode || '').trim();
+        if (!clean) return;
+        setLookupLoading(true);
+        try {
+            const res = await api.get(`/products/lookup-barcode/${encodeURIComponent(clean)}`);
+            const data = res.data;
+
+            if (data.already_in_shop && data.product && !fromProductModal) {
+                setQuickRestockProduct(data.product);
+                setQuickRestockQty('1');
+                return;
+            }
+
+            if (data.already_in_shop && data.product && fromProductModal) {
+                setLookupBanner({
+                    type: 'warning',
+                    text: `Already in your shop: "${data.product.name}" (Stock: ${data.product.stock_qty} ${data.product.unit}).`,
+                });
+                return;
+            }
+
+            const sug = data.suggestion || {};
+            if (!fromProductModal) {
+                setEditingProductId(null);
+                setProductForm({
+                    ...initialProductForm,
+                    barcode: clean,
+                    name: sug.name || '',
+                    brand: sug.brand || '',
+                    manufacturer: sug.manufacturer || '',
+                    unit: sug.unit || 'pcs',
+                    weight: sug.weight ?? 0,
+                    hsn_code: sug.hsn_code || '',
+                    gst_rate: sug.gst_rate ?? 5,
+                    mrp: sug.mrp ?? 0,
+                });
+                setIsProductModalOpen(true);
+            } else {
+                setProductForm((prev) => ({
+                    ...prev,
+                    barcode: clean,
+                    name: prev.name?.trim() ? prev.name : sug.name || prev.name,
+                    brand: prev.brand?.trim() ? prev.brand : sug.brand || prev.brand,
+                    manufacturer: prev.manufacturer?.trim() ? prev.manufacturer : sug.manufacturer || prev.manufacturer,
+                    unit: sug.unit || prev.unit,
+                    weight: prev.weight ? prev.weight : sug.weight ?? prev.weight,
+                    hsn_code: prev.hsn_code?.trim() ? prev.hsn_code : sug.hsn_code || prev.hsn_code,
+                    gst_rate: sug.gst_rate !== null && sug.gst_rate !== undefined ? sug.gst_rate : prev.gst_rate,
+                    mrp: prev.mrp ? prev.mrp : sug.mrp ?? prev.mrp,
+                }));
+            }
+
+            if (data.found) {
+                const srcLabel =
+                    data.source === 'openfoodfacts'
+                        ? 'OpenFoodFacts FMCG Database'
+                        : 'ChhotaShop Shared Master Catalog';
+                setLookupBanner({
+                    type: 'success',
+                    text: `Auto-filled from ${srcLabel}! Enter Cost/Retail Price & Stock Qty to save.`,
+                    imageUrl: sug.image_url || null,
+                });
+            } else {
+                setLookupBanner({
+                    type: 'info',
+                    text: `Barcode ${clean} not in global catalog yet — fill details once & save so future scans auto-fill!`,
+                });
+            }
+        } catch (err) {
+            setLookupBanner({
+                type: 'warning',
+                text: err.response?.data?.detail || 'Could not look up barcode. You can enter details manually.',
+            });
+            if (!fromProductModal) {
+                setEditingProductId(null);
+                setProductForm({ ...initialProductForm, barcode: clean });
+                setIsProductModalOpen(true);
+            }
+        } finally {
+            setLookupLoading(false);
+        }
+    };
+
+    const handleQuickRestock = async (e) => {
+        e.preventDefault();
+        if (!quickRestockProduct) return;
+        const delta = parseFloat(quickRestockQty);
+        if (!delta || Number.isNaN(delta)) return alert('Enter a valid quantity to add');
+        setRestocking(true);
+        try {
+            await api.patch(`/products/${quickRestockProduct.id}/stock`, { quantity: delta });
+            setQuickRestockProduct(null);
+            fetchAll();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to update stock');
+        } finally {
+            setRestocking(false);
+        }
+    };
+
     const openEditProduct = (p) => {
         setEditingProductId(p.id);
+        setLookupBanner(null);
         setProductForm({
             ...initialProductForm,
             item_type: p.item_type || 'Goods',
@@ -453,6 +566,13 @@ const Inventory = () => {
                     )}
                     {activeTab === 'items' && (
                         <>
+                            <button
+                                onClick={() => setCameraScanTarget('intake')}
+                                className="flex items-center gap-2 px-3.5 py-2 bg-emerald-600 text-white rounded-lg shadow hover:bg-emerald-700 font-bold text-sm"
+                                title="Scan Packet Barcode to Auto-Fill New Item or Quick Restock"
+                            >
+                                <Camera size={17} /> Scan Barcode
+                            </button>
                             <button
                                 onClick={() => setLabelModalProducts(filteredProducts)}
                                 className="flex items-center gap-2 px-3.5 py-2 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg shadow-sm hover:bg-indigo-100 font-bold text-sm"
@@ -1069,6 +1189,27 @@ const Inventory = () => {
                         </div>
                         <div className="flex-1 overflow-y-auto p-6 bg-gray-50/30">
                             <form id="productForm" onSubmit={saveProduct} className="max-w-3xl mx-auto space-y-6">
+                                {lookupBanner && (
+                                    <div
+                                        className={`p-3.5 rounded-xl border flex items-center gap-3 text-xs font-bold ${
+                                            lookupBanner.type === 'success'
+                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                                : lookupBanner.type === 'warning'
+                                                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                                : 'bg-blue-50 border-blue-200 text-blue-800'
+                                        }`}
+                                    >
+                                        {lookupBanner.imageUrl && (
+                                            <img
+                                                src={lookupBanner.imageUrl}
+                                                alt="Product preview"
+                                                className="w-11 h-11 rounded-lg object-cover border bg-white shrink-0"
+                                            />
+                                        )}
+                                        <Sparkles size={16} className="shrink-0" />
+                                        <span className="flex-1">{lookupBanner.text}</span>
+                                    </div>
+                                )}
                                 <section className="p-5 bg-white border border-gray-200 rounded-xl shadow-sm">
                                     <h3 className="text-base font-bold text-gray-800 border-b pb-2 mb-4">Item Details</h3>
                                     <div className="grid grid-cols-2 gap-4">
@@ -1086,7 +1227,38 @@ const Inventory = () => {
                                         </div>
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Barcode</label>
-                                            <input type="text" value={productForm.barcode} onChange={(e) => setProductForm({ ...productForm, barcode: e.target.value })} className="w-full border p-2 rounded focus:ring-2 focus:ring-orange-500" placeholder="Scan or type barcode" />
+                                            <div className="flex items-center gap-1.5">
+                                                <input
+                                                    type="text"
+                                                    value={productForm.barcode}
+                                                    onChange={(e) => setProductForm({ ...productForm, barcode: e.target.value })}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            lookupAndHandleBarcode(productForm.barcode, { fromProductModal: true });
+                                                        }
+                                                    }}
+                                                    className="flex-1 border p-2 rounded focus:ring-2 focus:ring-orange-500 text-sm"
+                                                    placeholder="Scan or type barcode"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCameraScanTarget('modal')}
+                                                    className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded"
+                                                    title="Scan Barcode via Camera"
+                                                >
+                                                    <Camera size={16} />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={!productForm.barcode?.trim() || lookupLoading}
+                                                    onClick={() => lookupAndHandleBarcode(productForm.barcode, { fromProductModal: true })}
+                                                    className="px-2.5 py-2 bg-orange-50 hover:bg-orange-100 disabled:opacity-50 text-orange-700 border border-orange-200 rounded text-xs font-bold shrink-0"
+                                                    title="Auto-fill item details from barcode catalog"
+                                                >
+                                                    {lookupLoading ? '...' : 'Auto-Fill'}
+                                                </button>
+                                            </div>
                                         </div>
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">SKU</label>
@@ -1345,6 +1517,89 @@ const Inventory = () => {
                     products={labelModalProducts}
                     shopProfile={shopProfile}
                     onClose={() => setLabelModalProducts(null)}
+                />
+            )}
+
+            {/* Quick Restock Modal (When scanned barcode already exists in shop) */}
+            {quickRestockProduct && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
+                        <div className="flex justify-between items-start border-b pb-3">
+                            <div className="flex items-center gap-2.5">
+                                <div className="w-10 h-10 bg-emerald-100 text-emerald-700 rounded-lg flex items-center justify-center">
+                                    <PackagePlus size={20} />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-gray-900 text-base">Quick Restock Item</h3>
+                                    <p className="text-xs text-gray-500">Barcode already in your shop</p>
+                                </div>
+                            </div>
+                            <button onClick={() => setQuickRestockProduct(null)} className="text-gray-400 hover:text-gray-700">
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div className="bg-gray-50 border rounded-xl p-3.5 text-xs space-y-1">
+                            <p className="font-bold text-sm text-gray-900">{quickRestockProduct.name}</p>
+                            <p className="text-gray-600">
+                                Barcode: <span className="font-mono font-bold">{quickRestockProduct.barcode || '-'}</span> | Retail: <b>₹{quickRestockProduct.retail_price}</b>
+                            </p>
+                            <p className="text-emerald-700 font-bold">
+                                Current Stock: {quickRestockProduct.stock_qty} {quickRestockProduct.unit}
+                            </p>
+                        </div>
+
+                        <form onSubmit={handleQuickRestock} className="space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
+                                    Incoming Qty to Add ({quickRestockProduct.unit}) *
+                                </label>
+                                <input
+                                    type="number"
+                                    step="0.001"
+                                    required
+                                    autoFocus
+                                    value={quickRestockQty}
+                                    onChange={(e) => setQuickRestockQty(e.target.value)}
+                                    className="w-full border-2 border-emerald-300 rounded-lg px-3.5 py-2.5 text-lg font-black text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const prod = quickRestockProduct;
+                                        setQuickRestockProduct(null);
+                                        openEditProduct(prod);
+                                    }}
+                                    className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold"
+                                >
+                                    Full Edit
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={restocking}
+                                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold shadow"
+                                >
+                                    {restocking ? 'Updating...' : `Add +${quickRestockQty || 0} Stock`}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Camera Barcode Scanner for Inventory Intake / Item Modal */}
+            {cameraScanTarget && (
+                <CameraBarcodeScannerModal
+                    continuous={false}
+                    title={cameraScanTarget === 'intake' ? 'Scan Packet Barcode (Auto-Fill / Restock)' : 'Scan Item Barcode'}
+                    onScan={(code) => {
+                        const target = cameraScanTarget;
+                        setCameraScanTarget(null);
+                        lookupAndHandleBarcode(code, { fromProductModal: target === 'modal' });
+                    }}
+                    onClose={() => setCameraScanTarget(null)}
                 />
             )}
         </div>

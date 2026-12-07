@@ -1,14 +1,117 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional, Tuple
 import csv
 import io
+import re
+import requests
 import models, schemas
 from database import get_db
 from auth import get_current_user, require_active_subscription
 from utils.audit import log_activity
 
 router = APIRouter(prefix="/api/products", tags=["Products"])
+
+VALID_UNITS = {u.value for u in models.Unit}
+
+
+def _parse_quantity_to_unit_weight(qty_str: Optional[str]) -> Tuple[str, Optional[float]]:
+    """Parse strings like '500 g', '1.5 kg', '250 ml', '1 L' into valid Unit enum & numeric weight."""
+    if not qty_str:
+        return "pcs", None
+    match = re.search(r"(\d+(?:\.\d+)?)\s*([a-zA-Z]+)", str(qty_str))
+    if not match:
+        return "pcs", None
+    val = float(match.group(1))
+    raw_unit = match.group(2).lower()
+
+    if raw_unit in ("kg", "kgs", "kilogram", "kilograms"):
+        return "kg", round(val, 3)
+    if raw_unit in ("g", "gm", "gms", "gram", "grams"):
+        if val >= 1000:
+            return "kg", round(val / 1000.0, 3)
+        return "gram", round(val, 3)
+    if raw_unit in ("l", "ltr", "ltrs", "litre", "litres", "liter", "liters"):
+        return "ltr", round(val, 3)
+    if raw_unit in ("ml", "millilitre", "milliliter"):
+        return "ltr", round(val / 1000.0, 3)
+    if raw_unit in ("pack", "packs", "pouch", "sachet"):
+        return "pack", None
+    if raw_unit in ("box", "boxes"):
+        return "box", None
+    if raw_unit in ("bag", "bags"):
+        return "bag", None
+    return "pcs", None
+
+
+def _upsert_master_catalog(
+    db: Session,
+    barcode: Optional[str],
+    name: Optional[str],
+    brand: Optional[str] = None,
+    manufacturer: Optional[str] = None,
+    unit: Optional[str] = "pcs",
+    weight: Optional[float] = None,
+    hsn_code: Optional[str] = None,
+    gst_rate: Optional[float] = None,
+    mrp: Optional[float] = None,
+    image_url: Optional[str] = None,
+    category_hint: Optional[str] = None,
+    source: str = "community",
+):
+    """Store non-sensitive public barcode metadata in shared MasterBarcodeCatalog."""
+    clean_bc = (barcode or "").strip()
+    clean_name = (name or "").strip()
+    if len(clean_bc) < 6 or not clean_name:
+        return
+
+    safe_unit = str(unit.value if hasattr(unit, "value") else unit or "pcs").lower()
+    if safe_unit not in VALID_UNITS:
+        safe_unit = "pcs"
+
+    try:
+        entry = (
+            db.query(models.MasterBarcodeCatalog)
+            .filter(models.MasterBarcodeCatalog.barcode == clean_bc)
+            .first()
+        )
+        if not entry:
+            entry = models.MasterBarcodeCatalog(
+                barcode=clean_bc,
+                name=clean_name,
+                brand=(brand or "").strip() or None,
+                manufacturer=(manufacturer or "").strip() or None,
+                category_hint=(category_hint or "").strip() or None,
+                unit=safe_unit,
+                weight=weight,
+                hsn_code=(hsn_code or "").strip() or None,
+                gst_rate=gst_rate,
+                mrp=mrp if (mrp and mrp > 0) else None,
+                image_url=(image_url or "").strip() or None,
+                source=source,
+            )
+            db.add(entry)
+        else:
+            # Only backfill missing optional public metadata
+            if not entry.brand and brand:
+                entry.brand = brand.strip()
+            if not entry.manufacturer and manufacturer:
+                entry.manufacturer = manufacturer.strip()
+            if not entry.hsn_code and hsn_code:
+                entry.hsn_code = hsn_code.strip()
+            if entry.gst_rate is None and gst_rate is not None:
+                entry.gst_rate = gst_rate
+            if entry.mrp is None and mrp and mrp > 0:
+                entry.mrp = mrp
+            if not entry.image_url and image_url:
+                entry.image_url = image_url.strip()
+            if entry.weight is None and weight is not None:
+                entry.weight = weight
+            if not entry.category_hint and category_hint:
+                entry.category_hint = category_hint.strip()
+    except Exception:
+        # Never block a shop product operation if catalog upsert fails
+        pass
 
 
 @router.post("/", response_model=schemas.ProductResponse)
@@ -88,6 +191,19 @@ def create_product(
             db.add(db_comp)
 
     db.flush()
+    _upsert_master_catalog(
+        db,
+        barcode=db_product.barcode,
+        name=db_product.name,
+        brand=db_product.brand,
+        manufacturer=db_product.manufacturer,
+        unit=db_product.unit,
+        weight=db_product.weight,
+        hsn_code=db_product.hsn_code,
+        gst_rate=db_product.gst_rate,
+        mrp=db_product.mrp,
+        source="community",
+    )
     log_activity(db, current_user, "PRODUCT_CREATED", "Product", db_product.id, f"Created {db_product.name}")
     db.commit()
     db.refresh(db_product)
@@ -145,6 +261,142 @@ def get_product_by_barcode(
     if not product:
         raise HTTPException(status_code=404, detail="Product not found in inventory!")
     return product
+
+
+@router.get("/lookup-barcode/{barcode}")
+def lookup_barcode_smart(
+    barcode: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """3-level smart lookup: 1) Current Shop Inventory -> 2) Shared Master Catalog -> 3) OpenFoodFacts."""
+    clean = (barcode or "").strip()
+    if not clean:
+        return {"found": False, "source": "none", "already_in_shop": False, "product": None, "suggestion": {}}
+
+    # Level 1: Current Shop's Inventory (barcode or SKU match)
+    shop_product = (
+        db.query(models.Product)
+        .filter(
+            models.Product.shop_id == current_user.shop_id,
+            (models.Product.barcode == clean) | (models.Product.sku == clean),
+        )
+        .first()
+    )
+    if shop_product:
+        prod_dict = schemas.ProductResponse.model_validate(shop_product, from_attributes=True).model_dump()
+        return {
+            "found": True,
+            "source": "shop_inventory",
+            "already_in_shop": True,
+            "product": prod_dict,
+            "suggestion": {
+                "barcode": shop_product.barcode or clean,
+                "name": shop_product.name,
+                "brand": shop_product.brand,
+                "manufacturer": shop_product.manufacturer,
+                "unit": shop_product.unit.value if hasattr(shop_product.unit, "value") else shop_product.unit,
+                "weight": shop_product.weight,
+                "hsn_code": shop_product.hsn_code,
+                "gst_rate": shop_product.gst_rate,
+                "mrp": shop_product.mrp,
+            },
+        }
+
+    # Level 2: Shared Master Catalog
+    catalog_item = (
+        db.query(models.MasterBarcodeCatalog)
+        .filter(models.MasterBarcodeCatalog.barcode == clean)
+        .first()
+    )
+    if catalog_item:
+        return {
+            "found": True,
+            "source": "master_catalog",
+            "already_in_shop": False,
+            "product": None,
+            "suggestion": {
+                "barcode": catalog_item.barcode,
+                "name": catalog_item.name,
+                "brand": catalog_item.brand,
+                "manufacturer": catalog_item.manufacturer,
+                "unit": catalog_item.unit or "pcs",
+                "weight": catalog_item.weight,
+                "hsn_code": catalog_item.hsn_code,
+                "gst_rate": catalog_item.gst_rate,
+                "mrp": catalog_item.mrp,
+                "image_url": catalog_item.image_url,
+                "category_hint": catalog_item.category_hint,
+            },
+        }
+
+    # Level 3: OpenFoodFacts Public FMCG API (graceful fallback on network error/offline)
+    try:
+        resp = requests.get(
+            f"https://world.openfoodfacts.org/api/v2/product/{clean}.json",
+            headers={"User-Agent": "ChhotaShopPOS/1.0"},
+            timeout=4,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get("status") == 1 and isinstance(data.get("product"), dict):
+                p = data["product"]
+                name = (
+                    p.get("product_name")
+                    or p.get("product_name_en")
+                    or p.get("generic_name")
+                    or ""
+                ).strip()
+                if name:
+                    raw_brands = (p.get("brands") or "").strip()
+                    brand = raw_brands.split(",")[0].strip() if raw_brands else None
+                    unit, weight = _parse_quantity_to_unit_weight(p.get("quantity"))
+                    image_url = p.get("image_front_small_url") or p.get("image_url") or None
+                    category_hint = (p.get("categories") or "").split(",")[0].strip() or None
+
+                    _upsert_master_catalog(
+                        db,
+                        barcode=clean,
+                        name=name,
+                        brand=brand,
+                        unit=unit,
+                        weight=weight,
+                        image_url=image_url,
+                        category_hint=category_hint,
+                        source="openfoodfacts",
+                    )
+                    db.commit()
+
+                    return {
+                        "found": True,
+                        "source": "openfoodfacts",
+                        "already_in_shop": False,
+                        "product": None,
+                        "suggestion": {
+                            "barcode": clean,
+                            "name": name,
+                            "brand": brand,
+                            "manufacturer": brand,
+                            "unit": unit,
+                            "weight": weight,
+                            "hsn_code": None,
+                            "gst_rate": None,
+                            "mrp": None,
+                            "image_url": image_url,
+                            "category_hint": category_hint,
+                        },
+                    }
+    except Exception:
+        pass
+
+    # Level 4: Not Found anywhere
+    return {
+        "found": False,
+        "source": "none",
+        "already_in_shop": False,
+        "product": None,
+        "suggestion": {"barcode": clean},
+    }
 
 
 @router.get("/{product_id}", response_model=schemas.ProductResponse)
@@ -209,6 +461,19 @@ def update_product(
             models.CompositeItem.shop_id == shop_id,
         ).delete()
 
+    _upsert_master_catalog(
+        db,
+        barcode=db_product.barcode,
+        name=db_product.name,
+        brand=db_product.brand,
+        manufacturer=db_product.manufacturer,
+        unit=db_product.unit,
+        weight=db_product.weight,
+        hsn_code=db_product.hsn_code,
+        gst_rate=db_product.gst_rate,
+        mrp=db_product.mrp,
+        source="community",
+    )
     log_activity(db, current_user, "PRODUCT_UPDATED", "Product", db_product.id, f"Updated {db_product.name}")
     db.commit()
     db.refresh(db_product)

@@ -11,10 +11,12 @@ import {
     Crown,
     Scale,
     Printer,
+    Bluetooth,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useWeighingScale } from '../hooks/useWeighingScale';
+import { useBluetoothPrinter } from '../hooks/useBluetoothPrinter';
 import { startYearlySubscriptionCheckout } from '../utils/razorpay';
 
 const BusinessDetails = () => {
@@ -37,6 +39,17 @@ const BusinessDetails = () => {
     const [defaultThermalMode, setDefaultThermalMode] = useState(
         () => localStorage.getItem('chhotashop_thermal_mode') || 'thermal'
     );
+    const {
+        isBluetoothSupported,
+        connected: btConnected,
+        printerName: btPrinterName,
+        printing: btPrinting,
+        printerError: btError,
+        connectPrinter,
+        disconnectPrinter,
+        printTestReceipt,
+    } = useBluetoothPrinter();
+    const [btTestStatus, setBtTestStatus] = useState('');
 
     // Editable Shop Profile state
     const [profileForm, setProfileForm] = useState({
@@ -491,6 +504,75 @@ const BusinessDetails = () => {
                                 />
                             </div>
                         )}
+
+                        {/* Mobile Bluetooth Thermal Printer */}
+                        <div className="border-t pt-4 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold uppercase text-gray-700 flex items-center gap-1.5">
+                                    <Bluetooth size={14} className="text-blue-600" />
+                                    Mobile Bluetooth Thermal Printer
+                                </span>
+                                <span
+                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                        btConnected
+                                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                            : 'bg-gray-100 text-gray-500'
+                                    }`}
+                                >
+                                    {btConnected ? `Paired: ${btPrinterName}` : 'Not Paired'}
+                                </span>
+                            </div>
+
+                            {btError && (
+                                <div className="p-2 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs">
+                                    {btError}
+                                </div>
+                            )}
+                            {btTestStatus && (
+                                <div className="p-2 bg-blue-50 border border-blue-200 text-blue-800 rounded-lg text-xs font-bold">
+                                    {btTestStatus}
+                                </div>
+                            )}
+
+                            <div className="flex flex-wrap gap-2">
+                                {btConnected ? (
+                                    <button
+                                        type="button"
+                                        onClick={disconnectPrinter}
+                                        className="px-4 py-2 bg-red-50 text-red-700 border border-red-200 rounded-lg text-xs font-bold"
+                                    >
+                                        Disconnect Printer
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={connectPrinter}
+                                        disabled={!isBluetoothSupported}
+                                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white rounded-lg text-xs font-bold"
+                                    >
+                                        Pair Bluetooth Printer
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    disabled={!isBluetoothSupported || btPrinting}
+                                    onClick={async () => {
+                                        const paperWidth = defaultThermalMode === 'thermal58' ? '58' : '80';
+                                        const ok = await printTestReceipt(profileForm, paperWidth);
+                                        if (ok) {
+                                            setBtTestStatus(`Test receipt sent (${paperWidth}mm)!`);
+                                            setTimeout(() => setBtTestStatus(''), 3000);
+                                        }
+                                    }}
+                                    className="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 text-gray-800 rounded-lg text-xs font-bold"
+                                >
+                                    {btPrinting ? 'Sending...' : 'Test BT Print'}
+                                </button>
+                            </div>
+                            <p className="text-[11px] text-gray-500">
+                                Works directly via Chrome Web Bluetooth on BLE printers (58mm/80mm). For older Classic Bluetooth printers on Android, use the <b>RawBT (Android)</b> button on any invoice.
+                            </p>
+                        </div>
                     </div>
                 </div>
             </form>

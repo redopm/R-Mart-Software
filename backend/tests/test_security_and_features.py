@@ -552,6 +552,99 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(self.client.delete(f"/api/vendors/{ven['id']}", headers=hdr_b).status_code, 404)
             self.assertEqual(self.client.delete(f"/api/vendors/{ven['id']}", headers=hdr_a).status_code, 200)
 
+    def test_06_smart_barcode_lookup_and_shared_catalog(self):
+        # Unauthenticated lookup blocked
+        self.assertIn(self.client.get("/api/products/lookup-barcode/8901058851427").status_code, (401, 403))
+
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_a = self._auth_header("uCatA", "cata@test.com")
+            hdr_b = self._auth_header("uCatB", "catb@test.com")
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_a).status_code, 200)
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_b).status_code, 200)
+
+            # Shop A creates Maggi with EAN-13 -> seeds MasterBarcodeCatalog without leaking prices
+            p_res = self.client.post(
+                "/api/products/",
+                headers=hdr_a,
+                json={
+                    "name": "Maggi 2-Minute Noodles 70g",
+                    "barcode": "8901058851427",
+                    "brand": "Nestle",
+                    "hsn_code": "1902",
+                    "gst_rate": 12.0,
+                    "unit": "pack",
+                    "cost_price": 10.0,
+                    "retail_price": 14.0,
+                    "wholesale_price": 12.0,
+                    "stock_qty": 50,
+                },
+            )
+            self.assertEqual(p_res.status_code, 200)
+
+            # Shop A sees already_in_shop=True from shop_inventory
+            res_a = self.client.get("/api/products/lookup-barcode/8901058851427", headers=hdr_a)
+            self.assertEqual(res_a.status_code, 200)
+            data_a = res_a.json()
+            self.assertTrue(data_a["found"])
+            self.assertTrue(data_a["already_in_shop"])
+            self.assertEqual(data_a["source"], "shop_inventory")
+            self.assertEqual(data_a["product"]["id"], p_res.json()["id"])
+
+            # Shop B gets suggestion from shared master_catalog, NO private cost/stock leaked
+            res_b = self.client.get("/api/products/lookup-barcode/8901058851427", headers=hdr_b)
+            self.assertEqual(res_b.status_code, 200)
+            data_b = res_b.json()
+            self.assertTrue(data_b["found"])
+            self.assertFalse(data_b["already_in_shop"])
+            self.assertEqual(data_b["source"], "master_catalog")
+            self.assertIsNone(data_b["product"])
+            self.assertEqual(data_b["suggestion"]["name"], "Maggi 2-Minute Noodles 70g")
+            self.assertEqual(data_b["suggestion"]["brand"], "Nestle")
+            self.assertEqual(data_b["suggestion"]["hsn_code"], "1902")
+            self.assertNotIn("cost_price", data_b["suggestion"])
+
+            # Level 3: Mocked OpenFoodFacts API lookup caches into MasterBarcodeCatalog
+            mock_off_resp = MagicMock()
+            mock_off_resp.status_code = 200
+            mock_off_resp.json.return_value = {
+                "status": 1,
+                "product": {
+                    "product_name": "Sunfeast YiPPee! Noodles",
+                    "brands": "ITC, Sunfeast",
+                    "quantity": "240 g",
+                    "image_front_small_url": "https://images.openfoodfacts.org/yippee.jpg",
+                    "categories": "Noodles",
+                },
+            }
+            with patch("routers.products.requests.get", return_value=mock_off_resp) as mock_get:
+                off1 = self.client.get("/api/products/lookup-barcode/8901725133719", headers=hdr_b)
+                self.assertEqual(off1.status_code, 200)
+                d1 = off1.json()
+                self.assertTrue(d1["found"])
+                self.assertFalse(d1["already_in_shop"])
+                self.assertEqual(d1["source"], "openfoodfacts")
+                self.assertEqual(d1["suggestion"]["name"], "Sunfeast YiPPee! Noodles")
+                self.assertEqual(d1["suggestion"]["brand"], "ITC")
+                self.assertEqual(d1["suggestion"]["unit"], "gram")
+                self.assertEqual(d1["suggestion"]["weight"], 240.0)
+                self.assertEqual(mock_get.call_count, 1)
+
+                # Second call uses cached master_catalog -> does NOT hit requests.get again
+                off2 = self.client.get("/api/products/lookup-barcode/8901725133719", headers=hdr_a)
+                self.assertEqual(off2.status_code, 200)
+                self.assertEqual(off2.json()["source"], "master_catalog")
+                self.assertEqual(mock_get.call_count, 1)
+
+            # Level 4: Unknown barcode returns found=False cleanly
+            mock_miss = MagicMock()
+            mock_miss.status_code = 200
+            mock_miss.json.return_value = {"status": 0}
+            with patch("routers.products.requests.get", return_value=mock_miss):
+                miss = self.client.get("/api/products/lookup-barcode/9999999999999", headers=hdr_b)
+                self.assertEqual(miss.status_code, 200)
+                self.assertFalse(miss.json()["found"])
+                self.assertEqual(miss.json()["source"], "none")
+
 
 if __name__ == "__main__":
     unittest.main()

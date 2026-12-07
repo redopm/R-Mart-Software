@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Printer, FileText, Receipt, MessageCircle, X, Phone } from 'lucide-react';
+import { Printer, FileText, Receipt, MessageCircle, X, Phone, Bluetooth, Smartphone } from 'lucide-react';
 import { buildInvoiceWhatsAppUrl } from '../utils/whatsapp';
+import { useBluetoothPrinter } from '../hooks/useBluetoothPrinter';
 
 function numberToWordsINR(num) {
     const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -36,7 +37,17 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
     const [whatsappPhone, setWhatsappPhone] = useState(
         sale?.customer?.phone_number || sale?.customer_phone || ''
     );
+    const [btMessage, setBtMessage] = useState('');
     const phoneInputRef = useRef(null);
+    const {
+        isBluetoothSupported,
+        connected: btConnected,
+        printerName: btPrinterName,
+        printing: btPrinting,
+        printerError: btError,
+        printInvoiceBluetooth,
+        printViaRawBt,
+    } = useBluetoothPrinter();
 
     const store = {
         name: shopProfile?.name || import.meta.env.VITE_STORE_NAME || 'CHHOTASHOP SUPERMART',
@@ -562,6 +573,54 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                             <MessageCircle size={15} /> WhatsApp (W)
                         </button>
                     </div>
+
+                    {/* Mobile Bluetooth ESC/POS Printing */}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            disabled={btPrinting || !isBluetoothSupported}
+                            onClick={async () => {
+                                const paperWidth = viewMode === 'thermal58' ? '58' : '80';
+                                const ok = await printInvoiceBluetooth(sale, shopProfile, paperWidth);
+                                if (ok) {
+                                    setBtMessage(`Printed on ${btPrinterName || 'Bluetooth Printer'} (${paperWidth}mm)`);
+                                    setTimeout(() => setBtMessage(''), 3000);
+                                }
+                            }}
+                            className="flex-1 min-w-[140px] px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-sm transition"
+                            title="Direct BLE ESC/POS Thermal Print (Android / Desktop Chrome)"
+                        >
+                            <Bluetooth size={14} />
+                            {btPrinting
+                                ? 'Printing BLE...'
+                                : btConnected
+                                ? `BT Print (${viewMode === 'thermal58' ? '58mm' : '80mm'})`
+                                : `Pair & BT Print (${viewMode === 'thermal58' ? '58mm' : '80mm'})`}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const paperWidth = viewMode === 'thermal58' ? '58' : '80';
+                                printViaRawBt(sale, shopProfile, paperWidth);
+                            }}
+                            className="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-sm transition"
+                            title="Classic Bluetooth / RawBT Android App Print"
+                        >
+                            <Smartphone size={14} /> RawBT (Android)
+                        </button>
+                    </div>
+
+                    {(btMessage || btError) && (
+                        <div
+                            className={`text-[11px] font-bold px-3 py-1.5 rounded-lg border ${
+                                btError
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : 'bg-blue-50 text-blue-800 border-blue-200'
+                            }`}
+                        >
+                            {btError || btMessage}
+                        </div>
+                    )}
 
                     <div className="grid grid-cols-4 gap-2">
                         <button

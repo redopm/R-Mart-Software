@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Store, LogOut, PauseCircle, Wifi, WifiOff, RefreshCw, Scale, X } from 'lucide-react';
+import { Store, LogOut, PauseCircle, Wifi, WifiOff, RefreshCw, Scale, X, Bluetooth } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWeighingScale } from '../hooks/useWeighingScale';
+import { useBluetoothPrinter } from '../hooks/useBluetoothPrinter';
 import api from '../services/api';
 import { getPendingSales, syncPendingSales } from '../utils/offlineStore';
 
@@ -28,6 +29,13 @@ const Navbar = ({ heldCount = 0, onOpenHeldBills }) => {
     const [pendingCount, setPendingCount] = useState(0);
     const [syncing, setSyncing] = useState(false);
     const [scalePopover, setScalePopover] = useState(false);
+    const {
+        isBluetoothSupported,
+        connected: btConnected,
+        printerName: btPrinterName,
+        connectPrinter,
+        disconnectPrinter,
+    } = useBluetoothPrinter();
 
     const refreshPending = async () => {
         const list = await getPendingSales();
@@ -207,6 +215,23 @@ const Navbar = ({ heldCount = 0, onOpenHeldBills }) => {
                         </div>
                     )}
                 </div>
+
+                {/* Bluetooth Thermal Printer Indicator */}
+                {isBluetoothSupported && (
+                    <button
+                        type="button"
+                        onClick={() => (btConnected ? disconnectPrinter() : connectPrinter())}
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                            btConnected
+                                ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+                        }`}
+                        title={btConnected ? `BT Printer Connected: ${btPrinterName} (click to disconnect)` : 'Pair Bluetooth Thermal Printer'}
+                    >
+                        <Bluetooth size={14} />
+                        <span className="hidden md:inline">{btConnected ? btPrinterName : 'BT Printer'}</span>
+                    </button>
+                )}
             </div>
 
             {/* Online/Offline Status + User */}
