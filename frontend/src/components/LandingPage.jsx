@@ -9,6 +9,7 @@ import {
     Minus, Menu, Scissors, ScanBarcode, KeyRound, MessageCircle, Check,
     ChefHat, Pill, Stethoscope,
 } from 'lucide-react';
+import { PLANS, ADDONS } from '../utils/plans';
 
 const DEMO_PRODUCTS = [
     { id: 'lays', name: "Lay's Classic", sub: 'Salted 50g • HSN 2106', price: 20, gst: 5, badge: 'bg-orange-100 text-orange-700', category: 'Snacks' },
@@ -23,7 +24,7 @@ const METRICS = [
     { value: '< 3 Sec', label: 'F9 Counter Checkout', sub: 'Cash, UPI QR, Split & Udhaar' },
     { value: 'GST 2.0', label: '0%, 5%, 18%, 40% Ready', sub: 'Mixed carts + CA HSN CSV' },
     { value: '100%', label: 'Offline-First PWA', sub: 'Bills sync when net returns' },
-    { value: '₹250/mo', label: 'Billed ₹2,999 Yearly', sub: 'Unlimited bills & 0% extra fees' },
+    { value: '₹249/mo', label: 'Standard Annual Plan', sub: '14-Day Free Trial • Modular Add-Ons' },
 ];
 
 const COMPARE_ROWS = [
@@ -33,7 +34,7 @@ const COMPARE_ROWS = [
     { feature: 'Sweet Shop Dual-Part Counter Token Slip', paper: 'Handwritten Slips', old: 'Missing / Paid Add-on', cs: '1-Click Thermal Token Stub' },
     { feature: 'Staff Passwords + Hidden Cashier Cost Price', paper: 'Zero Privacy', old: 'Everyone Sees Profit', cs: 'Admin-Managed 3-Role RBAC' },
     { feature: '58mm / 80mm Bluetooth & Android RawBT Print', paper: 'None', old: 'Costly USB Cable Drivers', cs: 'Direct Wireless BLE + RawBT' },
-    { feature: 'All-Inclusive Transparent Annual Price', paper: 'Hidden Revenue Leaks', old: '₹12,000–₹25,000 AMC', cs: '₹2,999/yr (14-Day Free Trial)' },
+    { feature: 'Transparent Multi-Tier Plans & Add-Ons', paper: 'Hidden Revenue Leaks', old: '₹12,000–₹25,000 AMC', cs: 'Starts ₹249/mo • 14-Day Free Trial' },
 ];
 
 const FAQS = [
@@ -71,9 +72,9 @@ const LandingPage = () => {
     const [scaleWeight, setScaleWeight] = useState(0.5);
     const [tokenNum, setTokenNum] = useState(42);
 
-    // FAQ & Legal Modal
+    // FAQ & Pricing Cycle
     const [openFaq, setOpenFaq] = useState(0);
-    const [legalModal, setLegalModal] = useState(null);
+    const [billingCycle, setBillingCycle] = useState('annual');
 
     const addDemoItem = (id) => {
         setDemoQty((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
@@ -936,64 +937,174 @@ const LandingPage = () => {
                 </div>
             </section>
 
-            {/* 9. Transparent Pricing */}
+            {/* 9. Transparent Pricing — Zoho-Style 3-Tier Plans & Add-Ons */}
             <section id="pricing" className="py-20 bg-[#FFFBF5] border-y border-orange-100">
-                <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div className="text-center max-w-xl mx-auto mb-12">
-                        <span className="text-xs font-extrabold uppercase tracking-widest text-orange-600">Simple Pricing</span>
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="text-center max-w-2xl mx-auto mb-10">
+                        <span className="text-xs font-extrabold uppercase tracking-widest text-orange-600">
+                            Simple, Scalable Pricing
+                        </span>
                         <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-950 tracking-tight mt-2">
-                            Pehle 14 Din Free Chalao. Pasand Aaye Tab Upgrade Karo.
+                            Pehle 14 Din Free Chalao. Store Badhe Tab Plan Scale Karo.
                         </h2>
+                        <p className="text-sm text-slate-600 mt-3">
+                            Har plan me 14-Day Full Free Trial included hai — bina credit card ke. Baad me Standard, Professional ya Premium chuno + zaroorat padne par Users, Registers ya Locations add karo.
+                        </p>
+
+                        {/* Annual vs Monthly Toggle */}
+                        <div className="mt-6 inline-flex items-center p-1 bg-white border border-orange-200 rounded-full shadow-xs">
+                            <button
+                                type="button"
+                                onClick={() => setBillingCycle('annual')}
+                                className={`px-4 py-1.5 rounded-full text-xs font-extrabold transition ${
+                                    billingCycle === 'annual'
+                                        ? 'bg-orange-600 text-white shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Annual Billing (Save ~17%)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setBillingCycle('monthly')}
+                                className={`px-4 py-1.5 rounded-full text-xs font-extrabold transition ${
+                                    billingCycle === 'monthly'
+                                        ? 'bg-orange-600 text-white shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                Monthly Billing
+                            </button>
+                        </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div className="bg-white rounded-3xl border border-slate-200 p-8 flex flex-col justify-between shadow-sm">
-                            <div>
-                                <span className="text-xs font-extrabold uppercase px-3 py-1 rounded-full bg-slate-100 text-slate-700">14-Day Free Trial</span>
-                                <div className="mt-5 flex items-baseline gap-2">
-                                    <span className="text-4xl font-black text-slate-950">₹0</span>
-                                    <span className="text-sm font-semibold text-slate-500">/ 14 Days Full Access</span>
-                                </div>
-                                <p className="text-sm text-slate-600 mt-2">Bina credit card ya advance payment ke apni poori dukaan set karo.</p>
-                                <ul className="mt-6 space-y-3 text-sm text-slate-700 font-medium">
-                                    <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-emerald-600" /> Unlimited Bills &amp; Products</li>
-                                    <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-emerald-600" /> Camera Barcode Auto-Fill v2</li>
-                                    <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-emerald-600" /> Cashier &amp; Inventory Staff Logins</li>
-                                    <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-emerald-600" /> 58/80mm Bluetooth + Mithai Token Slip</li>
-                                </ul>
-                            </div>
-                            <Link
-                                to="/login?mode=signup"
-                                className="mt-8 w-full py-3.5 rounded-full border-2 border-orange-600 text-orange-600 hover:bg-orange-50 font-bold text-sm text-center transition"
-                            >
-                                Create Free Shop Account
-                            </Link>
-                        </div>
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+                        {PLANS.map((plan) => {
+                            const isAnnual = billingCycle === 'annual';
+                            const displayPrice = isAnnual ? plan.annualMonthlyEqInr : plan.monthlyInr;
+                            const isPopular = plan.popular;
+                            return (
+                                <div
+                                    key={plan.id}
+                                    className={`rounded-3xl p-7 flex flex-col justify-between transition ${
+                                        isPopular
+                                            ? 'bg-[#090F1E] text-white border-2 border-orange-500 shadow-2xl relative'
+                                            : 'bg-white text-slate-900 border border-slate-200 shadow-sm'
+                                    }`}
+                                >
+                                    <div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span
+                                                className={`text-xs font-extrabold uppercase px-3 py-1 rounded-full ${
+                                                    isPopular
+                                                        ? 'bg-orange-600 text-white'
+                                                        : 'bg-slate-100 text-slate-700'
+                                                }`}
+                                            >
+                                                {plan.name}
+                                            </span>
+                                            {isPopular && (
+                                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                                                    Most Popular
+                                                </span>
+                                            )}
+                                        </div>
 
-                        <div className="bg-[#090F1E] text-white rounded-3xl border-2 border-orange-500 p-8 flex flex-col justify-between shadow-2xl">
+                                        <p className={`text-xs mt-3 leading-relaxed ${isPopular ? 'text-slate-300' : 'text-slate-500'}`}>
+                                            {plan.tagline}
+                                        </p>
+
+                                        <div className="mt-5 flex items-baseline gap-1.5">
+                                            <span className="text-4xl font-black">₹{displayPrice.toLocaleString('en-IN')}</span>
+                                            <span className={`text-xs font-semibold ${isPopular ? 'text-slate-300' : 'text-slate-500'}`}>
+                                                /location /month
+                                            </span>
+                                        </div>
+                                        <p className={`text-xs mt-1 font-semibold ${isPopular ? 'text-amber-300' : 'text-orange-600'}`}>
+                                            {isAnnual
+                                                ? `Billed ₹${plan.annualTotalInr.toLocaleString('en-IN')} annually (₹${plan.monthlyInr}/mo if billed monthly)`
+                                                : `Billed monthly • Save 17% at ₹${plan.annualTotalInr.toLocaleString('en-IN')}/yr`}
+                                        </p>
+
+                                        {/* Plan Limits */}
+                                        <div
+                                            className={`mt-5 rounded-2xl p-3.5 text-xs space-y-1.5 border ${
+                                                isPopular
+                                                    ? 'bg-white/5 border-white/10 text-slate-200'
+                                                    : 'bg-slate-50 border-slate-100 text-slate-700'
+                                            }`}
+                                        >
+                                            {plan.limits.map((lim) => (
+                                                <div key={lim} className="font-bold flex items-center gap-2">
+                                                    <Check size={14} className={isPopular ? 'text-orange-400 shrink-0' : 'text-emerald-600 shrink-0'} />
+                                                    <span>{lim}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                        {/* Key Features */}
+                                        <div className="mt-5">
+                                            <p className={`text-[11px] font-extrabold uppercase tracking-wider mb-2.5 ${isPopular ? 'text-slate-400' : 'text-slate-500'}`}>
+                                                {plan.inheritLabel || 'Key Features'}
+                                            </p>
+                                            <ul className={`space-y-2.5 text-xs font-medium ${isPopular ? 'text-slate-200' : 'text-slate-700'}`}>
+                                                {plan.features.map((feat) => (
+                                                    <li key={feat} className="flex items-start gap-2">
+                                                        <CheckCircle2
+                                                            size={15}
+                                                            className={`${isPopular ? 'text-orange-400' : 'text-emerald-600'} shrink-0 mt-0.5`}
+                                                        />
+                                                        <span>{feat}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    </div>
+
+                                    <Link
+                                        to={`/login?mode=signup&plan=${plan.id}`}
+                                        className={`mt-7 w-full py-3.5 rounded-full font-bold text-sm text-center transition inline-flex items-center justify-center gap-2 ${
+                                            isPopular
+                                                ? 'bg-orange-600 hover:bg-orange-700 text-white shadow-lg'
+                                                : 'border-2 border-orange-600 text-orange-600 hover:bg-orange-50'
+                                        }`}
+                                    >
+                                        Start 14-Day Free Trial <ArrowRight size={15} />
+                                    </Link>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* Modular Add-Ons Strip */}
+                    <div className="mt-10 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
                             <div>
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-extrabold uppercase px-3 py-1 rounded-full bg-orange-600 text-white">ChhotaShop Pro</span>
-                                    <span className="text-xs font-bold text-amber-300">Sirf ~₹250 / month</span>
-                                </div>
-                                <div className="mt-5 flex items-baseline gap-2">
-                                    <span className="text-4xl font-black">₹2,999</span>
-                                    <span className="text-sm font-semibold text-slate-300">/ Year (All Included)</span>
-                                </div>
-                                <p className="text-sm text-slate-300 mt-2">Poore saal ke liye ek sasta plan — koi per-bill charge ya extra user fee nahi.</p>
-                                <ul className="mt-6 space-y-3 text-sm text-slate-200 font-medium">
-                                    <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-orange-400" /> Everything in Trial + Unlimited Renewal</li>
-                                    <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-orange-400" /> 16 Enterprise Reports &amp; CA GSTR-1 CSV</li>
-                                    <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-orange-400" /> Daily Automated Cloud SQLite Backups</li>
-                                    <li className="flex items-center gap-2"><CheckCircle2 size={16} className="text-orange-400" /> Priority WhatsApp &amp; Onboarding Support</li>
-                                </ul>
+                                <span className="text-[11px] font-extrabold uppercase tracking-widest text-orange-600">
+                                    Modular Add-Ons (All Plans)
+                                </span>
+                                <h3 className="text-lg font-extrabold text-slate-900">
+                                    Need More Counters, Staff Logins, or Store Locations?
+                                </h3>
                             </div>
-                            <Link
-                                to="/login?mode=signup"
-                                className="mt-8 w-full py-3.5 rounded-full bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm text-center shadow-lg transition inline-flex items-center justify-center gap-2"
-                            >
-                                Start 14-Day Free Trial Now <ArrowRight size={16} />
-                            </Link>
+                            <span className="text-xs text-slate-500 font-semibold">
+                                Customize anytime inside Store Settings → Upgrade Plan
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            {ADDONS.map((addon) => (
+                                <div key={addon.key} className="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between">
+                                    <div>
+                                        <p className="text-sm font-extrabold text-slate-900">{addon.label}</p>
+                                        <p className="text-xs text-slate-500 mt-1">{addon.description}</p>
+                                    </div>
+                                    <p className="text-sm font-black text-orange-600 mt-3">
+                                        {billingCycle === 'annual'
+                                            ? `₹${addon.annualInr.toLocaleString('en-IN')} /${addon.unit} /year`
+                                            : `₹${addon.monthlyInr.toLocaleString('en-IN')} /${addon.unit} /month`}
+                                    </p>
+                                </div>
+                            ))}
                         </div>
                     </div>
                 </div>
@@ -1112,9 +1223,10 @@ const LandingPage = () => {
                                 <li><a href="#features" className="hover:text-orange-400">1-Click JSON Shop Backup</a></li>
                                 <li><a href="mailto:ikkishprep@gmail.com" className="hover:text-orange-400">ikkishprep@gmail.com</a></li>
                                 <li><a href="https://tools.ikkish.in" target="_blank" rel="noreferrer" className="hover:text-orange-400">tools.ikkish.in</a></li>
-                                <li className="flex gap-3 pt-1">
-                                    <button type="button" onClick={() => setLegalModal('privacy')} className="hover:text-white underline">Privacy</button>
-                                    <button type="button" onClick={() => setLegalModal('terms')} className="hover:text-white underline">Terms</button>
+                                <li className="flex flex-wrap gap-x-3 gap-y-1 pt-1">
+                                    <Link to="/terms" className="hover:text-white underline">Terms of Service</Link>
+                                    <Link to="/privacy" className="hover:text-white underline">Privacy Policy</Link>
+                                    <Link to="/refund-policy" className="hover:text-white underline">Refund Policy</Link>
                                 </li>
                             </ul>
                         </div>
@@ -1122,44 +1234,10 @@ const LandingPage = () => {
 
                     <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
                         <p>© {new Date().getFullYear()} ChhotaShop POS by Ikkish (pos.ikkish.in). All rights reserved.</p>
-                        <p>Multi-Tenant Data Isolation • Daily Encrypted Backups</p>
+                        <p>Multi-Tenant Data Isolation • DPDP Act 2023 Compliant • Daily Encrypted Backups</p>
                     </div>
                 </div>
             </footer>
-
-            {/* Legal Info Modal */}
-            {legalModal && (
-                <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-3">
-                        <div className="flex items-center justify-between border-b pb-3">
-                            <h3 className="font-bold text-lg text-slate-900">
-                                {legalModal === 'privacy' ? 'Privacy Policy — ChhotaShop POS' : 'Terms of Service — ChhotaShop POS'}
-                            </h3>
-                            <button type="button" onClick={() => setLegalModal(null)} className="text-slate-500 hover:text-slate-800">
-                                <X size={20} />
-                            </button>
-                        </div>
-                        {legalModal === 'privacy' ? (
-                            <p className="text-sm text-slate-600 leading-relaxed">
-                                Every shop&apos;s inventory, invoices, customer Khata balances, and profit reports stay strictly isolated per shop tenant. Logins use Google Firebase Auth over HTTPS, staff passwords are never stored in plaintext, and you can export a complete JSON backup of your store anytime in Settings.
-                            </p>
-                        ) : (
-                            <p className="text-sm text-slate-600 leading-relaxed">
-                                New stores receive a 14-day full free trial (₹0) followed by an optional ₹2,999/year ChhotaShop Pro plan. Offline bills stored locally sync automatically once reconnected. Please confirm HSN codes &amp; GST classifications with your Chartered Accountant before filing GSTR-1.
-                            </p>
-                        )}
-                        <div className="pt-2 text-right">
-                            <button
-                                type="button"
-                                onClick={() => setLegalModal(null)}
-                                className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-sm font-bold"
-                            >
-                                Close
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
         </div>
     );
 };

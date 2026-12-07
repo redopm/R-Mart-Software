@@ -5,7 +5,8 @@ import json
 import os
 import uuid
 import requests
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Optional
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 import models
@@ -24,12 +25,95 @@ def _get_razorpay_config():
     return key_id, key_secret, webhook_secret, amount_paise
 
 
-def _activate_yearly_subscription(db: Session, shop: models.Shop):
+PLAN_CATALOG = {
+    "standard": {
+        "name": "ChhotaShop Standard",
+        "annual_paise": 298800,   # ₹249/mo * 12 = ₹2,988/yr
+        "monthly_paise": 29900,   # ₹299/mo
+    },
+    "professional": {
+        "name": "ChhotaShop Professional",
+        "annual_paise": 598800,   # ₹499/mo * 12 = ₹5,988/yr
+        "monthly_paise": 59900,   # ₹599/mo
+    },
+    "premium": {
+        "name": "ChhotaShop Premium",
+        "annual_paise": 1078800,  # ₹899/mo * 12 = ₹10,788/yr
+        "monthly_paise": 109900,  # ₹1,099/mo
+    },
+}
+
+ADDON_PRICES = {
+    "extra_users": {"annual_paise": 49900, "monthly_paise": 5900},
+    "extra_registers": {"annual_paise": 99900, "monthly_paise": 11900},
+    "extra_locations": {"annual_paise": 199900, "monthly_paise": 24900},
+}
+
+
+def _compute_order_pricing(
+    req: Optional[schemas.BillingOrderCreateRequest],
+    legacy_yearly_paise: int,
+):
+    """Authoritative server-side pricing computation for Razorpay checkout orders."""
+    if req is None or (req.plan_id or "yearly_pro").strip().lower() == "yearly_pro":
+        return (
+            legacy_yearly_paise,
+            "yearly_pro",
+            "annual",
+            "yearly_pro",
+            "ChhotaShop Yearly Pro License (1 Year)",
+        )
+
+    plan_id = req.plan_id.strip().lower()
+    billing_cycle = (req.billing_cycle or "annual").strip().lower()
+    if plan_id not in PLAN_CATALOG:
+        raise HTTPException(status_code=400, detail=f"Unsupported plan_id: {req.plan_id}")
+    if billing_cycle not in ("annual", "monthly"):
+        raise HTTPException(status_code=400, detail=f"Unsupported billing_cycle: {req.billing_cycle}")
+
+    cycle_key = "annual_paise" if billing_cycle == "annual" else "monthly_paise"
+    plan_meta = PLAN_CATALOG[plan_id]
+    base_paise = plan_meta[cycle_key]
+    addons_paise = (
+        req.extra_users * ADDON_PRICES["extra_users"][cycle_key]
+        + req.extra_registers * ADDON_PRICES["extra_registers"][cycle_key]
+        + req.extra_locations * ADDON_PRICES["extra_locations"][cycle_key]
+    )
+    total_paise = base_paise + addons_paise
+    addon_parts = []
+    if req.extra_users:
+        addon_parts.append(f"+{req.extra_users}u")
+    if req.extra_registers:
+        addon_parts.append(f"+{req.extra_registers}r")
+    if req.extra_locations:
+        addon_parts.append(f"+{req.extra_locations}l")
+    suffix = f"|{','.join(addon_parts)}" if addon_parts else ""
+    plan_code = f"{plan_id}_{billing_cycle}{suffix}"
+    cycle_label = "Annual" if billing_cycle == "annual" else "Monthly"
+    addon_label = f" ({', '.join(addon_parts)})" if addon_parts else ""
+    plan_label = f"{plan_meta['name']} — {cycle_label}{addon_label}"
+    return total_paise, plan_code, billing_cycle, plan_id, plan_label
+
+
+def _activate_subscription(db: Session, shop: models.Shop, plan_code: str = "yearly_pro"):
     now = datetime.datetime.utcnow()
     base_date = shop.subscription_ends_at if (shop.subscription_ends_at and shop.subscription_ends_at > now) else now
-    shop.plan_type = "yearly"
+    base_code = (plan_code or "yearly_pro").split("|")[0].lower()
+    if base_code == "yearly_pro":
+        shop.plan_type = "yearly"
+        duration_days = 365
+    elif base_code.endswith("_monthly"):
+        shop.plan_type = base_code
+        duration_days = 30
+    else:
+        shop.plan_type = base_code
+        duration_days = 365
     shop.subscription_status = "active"
-    shop.subscription_ends_at = base_date + datetime.timedelta(days=365)
+    shop.subscription_ends_at = base_date + datetime.timedelta(days=duration_days)
+
+
+def _activate_yearly_subscription(db: Session, shop: models.Shop):
+    _activate_subscription(db, shop, "yearly_pro")
 
 
 @router.get("/status", response_model=schemas.SubscriptionStatusResponse)
@@ -72,6 +156,7 @@ def get_billing_status(
 
 @router.post("/create-order", response_model=schemas.BillingOrderCreateResponse)
 def create_razorpay_order(
+    req: Optional[schemas.BillingOrderCreateRequest] = Body(default=None),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_admin),
 ):
@@ -79,12 +164,16 @@ def create_razorpay_order(
     if not shop:
         raise HTTPException(status_code=404, detail="Shop not found")
 
-    key_id, key_secret, _, amount_paise = _get_razorpay_config()
+    key_id, key_secret, _, legacy_amount_paise = _get_razorpay_config()
     if not key_id or not key_secret:
         raise HTTPException(
             status_code=503,
             detail="Razorpay keys not configured on server. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in backend/.env.",
         )
+
+    amount_paise, plan_code, billing_cycle, plan_id, plan_label = _compute_order_pricing(
+        req, legacy_amount_paise
+    )
 
     receipt = f"shop_{shop.id}_{uuid.uuid4().hex[:8]}"
     payload = {
@@ -93,7 +182,12 @@ def create_razorpay_order(
         "receipt": receipt,
         "notes": {
             "shop_id": str(shop.id),
-            "plan": "yearly_pro",
+            "plan": plan_code,
+            "plan_id": plan_id,
+            "billing_cycle": billing_cycle,
+            "extra_users": str(req.extra_users if req else 0),
+            "extra_registers": str(req.extra_registers if req else 0),
+            "extra_locations": str(req.extra_locations if req else 0),
             "owner_email": shop.owner_email or current_user.username,
         },
     }
@@ -119,7 +213,7 @@ def create_razorpay_order(
         razorpay_order_id=order_id,
         amount_paise=amount_paise,
         currency="INR",
-        plan_code="yearly_pro",
+        plan_code=plan_code,
         status="created",
     )
     db.add(payment_record)
@@ -132,6 +226,9 @@ def create_razorpay_order(
         key_id=key_id,
         shop_name=shop.name or "ChhotaShop Store",
         owner_email=shop.owner_email or current_user.username,
+        plan_id=plan_id,
+        billing_cycle=billing_cycle,
+        plan_label=plan_label,
     )
 
 
@@ -174,7 +271,7 @@ def verify_razorpay_payment(
         payment_record.razorpay_signature = req.razorpay_signature
         payment_record.status = "paid"
         payment_record.paid_at = datetime.datetime.utcnow()
-        _activate_yearly_subscription(db, shop)
+        _activate_subscription(db, shop, payment_record.plan_code)
         db.commit()
         db.refresh(shop)
 
@@ -216,7 +313,7 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
                 record.razorpay_payment_id = payment_id
                 record.paid_at = datetime.datetime.utcnow()
                 if shop:
-                    _activate_yearly_subscription(db, shop)
+                    _activate_subscription(db, shop, record.plan_code)
                 db.commit()
 
     return {"status": "ok"}

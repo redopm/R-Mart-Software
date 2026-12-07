@@ -49,6 +49,7 @@ const Login = () => {
     const [password, setPassword] = useState('');
     const [shopName, setShopName] = useState('');
     const [phone, setPhone] = useState('');
+    const [agreedToTerms, setAgreedToTerms] = useState(false);
     const [error, setError] = useState('');
     const [info, setInfo] = useState('');
     const [loading, setLoading] = useState(false);
@@ -61,6 +62,10 @@ const Login = () => {
         setInfo('');
 
         if (mode === 'signup') {
+            if (!agreedToTerms) {
+                setError('Please agree to the Terms of Service, Privacy Policy, and Refund Policy.');
+                return;
+            }
             const digits = phone.replace(/\D/g, '');
             if (digits.length < 10) {
                 setError('Please enter a valid 10-digit Mobile / WhatsApp number.');
@@ -81,6 +86,10 @@ const Login = () => {
     const handleGoogle = async () => {
         setError('');
         setInfo('');
+        if (mode === 'signup' && !agreedToTerms) {
+            setError('Please tick "I agree to the Terms of Service, Privacy Policy, and Refund Policy" below first.');
+            return;
+        }
         setLoading(true);
         const result = await loginWithGoogle();
         if (!result.success) setError(result.error);
@@ -283,6 +292,33 @@ const Login = () => {
                             </div>
                         </div>
 
+                        {mode === 'signup' && (
+                            <label className="flex items-start gap-2.5 text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-xl p-3 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={agreedToTerms}
+                                    onChange={(e) => setAgreedToTerms(e.target.checked)}
+                                    className="mt-0.5 h-4 w-4 rounded border-gray-300 text-orange-600 focus:ring-orange-500 shrink-0"
+                                    required
+                                />
+                                <span className="leading-relaxed">
+                                    I agree to the{' '}
+                                    <Link to="/terms" target="_blank" className="text-orange-600 font-semibold hover:underline">
+                                        Terms of Service
+                                    </Link>
+                                    ,{' '}
+                                    <Link to="/privacy" target="_blank" className="text-orange-600 font-semibold hover:underline">
+                                        Privacy Policy
+                                    </Link>
+                                    , and{' '}
+                                    <Link to="/refund-policy" target="_blank" className="text-orange-600 font-semibold hover:underline">
+                                        Refund Policy
+                                    </Link>{' '}
+                                    of ChhotaShop (Ikkish Tech).
+                                </span>
+                            </label>
+                        )}
+
                         <button
                             type="submit"
                             disabled={loading}
@@ -297,10 +333,27 @@ const Login = () => {
                     </form>
 
                     {mode === 'login' && (
-                        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 leading-relaxed">
-                            <b>Cashier / Inventory Staff?</b> Use the <b>Email &amp; Password</b> created by your Shop Admin under{' '}
-                            <b>Staff RBAC</b>. (Use <i>Create New Shop</i> tab only for opening a brand new store.)
-                        </div>
+                        <>
+                            <p className="text-[11px] text-center text-gray-500 leading-relaxed">
+                                By signing in, you agree to ChhotaShop’s{' '}
+                                <Link to="/terms" className="text-orange-600 font-semibold hover:underline">
+                                    Terms of Service
+                                </Link>
+                                ,{' '}
+                                <Link to="/privacy" className="text-orange-600 font-semibold hover:underline">
+                                    Privacy Policy
+                                </Link>
+                                , and{' '}
+                                <Link to="/refund-policy" className="text-orange-600 font-semibold hover:underline">
+                                    Refund Policy
+                                </Link>
+                                .
+                            </p>
+                            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 leading-relaxed">
+                                <b>Cashier / Inventory Staff?</b> Use the <b>Email &amp; Password</b> created by your Shop Admin under{' '}
+                                <b>Staff RBAC</b>. (Use <i>Create New Shop</i> tab only for opening a brand new store.)
+                            </div>
+                        </>
                     )}
                 </div>
             </div>

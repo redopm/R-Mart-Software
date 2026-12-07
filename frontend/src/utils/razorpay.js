@@ -15,22 +15,30 @@ function loadRazorpayScript() {
     });
 }
 
-export async function startYearlySubscriptionCheckout({ onSuccess, onError }) {
+export async function startSubscriptionCheckout({ planPayload = null, onSuccess, onError }) {
     try {
         const loaded = await loadRazorpayScript();
         if (!loaded) {
             throw new Error('Failed to load Razorpay Checkout SDK. Check your internet connection.');
         }
 
-        const orderRes = await api.post('/billing/create-order');
-        const { order_id, amount_paise, currency, key_id, shop_name, owner_email } = orderRes.data;
+        const orderRes = await api.post('/billing/create-order', planPayload || {});
+        const {
+            order_id,
+            amount_paise,
+            currency,
+            key_id,
+            shop_name,
+            owner_email,
+            plan_label,
+        } = orderRes.data;
 
         const options = {
             key: key_id,
             amount: amount_paise,
             currency: currency || 'INR',
             name: 'ChhotaShop POS & ERP',
-            description: 'ChhotaShop Yearly Pro License (1 Year)',
+            description: plan_label || 'ChhotaShop Subscription License',
             order_id,
             prefill: {
                 name: shop_name || '',
@@ -51,6 +59,11 @@ export async function startYearlySubscriptionCheckout({ onSuccess, onError }) {
                     onError?.(verifyErr.response?.data?.detail || 'Payment verification failed');
                 }
             },
+            modal: {
+                ondismiss: () => {
+                    onError?.('Payment cancelled');
+                },
+            },
         };
 
         const rzp = new window.Razorpay(options);
@@ -61,4 +74,8 @@ export async function startYearlySubscriptionCheckout({ onSuccess, onError }) {
     } catch (err) {
         onError?.(err.response?.data?.detail || err.message || 'Unable to start Razorpay checkout');
     }
+}
+
+export async function startYearlySubscriptionCheckout(args) {
+    return startSubscriptionCheckout(args);
 }

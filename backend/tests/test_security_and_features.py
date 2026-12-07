@@ -1334,6 +1334,95 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(rx_sale.json()["patient_name"], "Ramesh Kumar")
             self.assertEqual(rx_sale.json()["doctor_name"], "Dr. S. K. Verma")
 
+    def test_13_multitier_plans_and_addons_billing(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_plan = self._auth_header("uPlan", "plan@test.com")
+            self.client.get("/api/shop/profile", headers=hdr_plan)
+
+            mock_rzp_resp = MagicMock()
+            mock_rzp_resp.status_code = 200
+            mock_rzp_resp.json.side_effect = [
+                {"id": "order_std_m_01"},
+                {"id": "order_pro_a_02"},
+                {"id": "order_prem_a_03"},
+            ]
+
+            with patch("routers.billing.requests.post", return_value=mock_rzp_resp):
+                # 1. Standard Monthly = ₹299 -> 29900 paise
+                res_std = self.client.post(
+                    "/api/billing/create-order",
+                    headers=hdr_plan,
+                    json={"plan_id": "standard", "billing_cycle": "monthly"},
+                )
+                self.assertEqual(res_std.status_code, 200)
+                self.assertEqual(res_std.json()["amount_paise"], 29900)
+                self.assertEqual(res_std.json()["plan_id"], "standard")
+
+                # 2. Professional Annual (₹5,988) + 2 users (₹998) + 1 register (₹999) = ₹7,985 -> 798500 paise
+                res_pro = self.client.post(
+                    "/api/billing/create-order",
+                    headers=hdr_plan,
+                    json={
+                        "plan_id": "professional",
+                        "billing_cycle": "annual",
+                        "extra_users": 2,
+                        "extra_registers": 1,
+                        "extra_locations": 0,
+                    },
+                )
+                self.assertEqual(res_pro.status_code, 200)
+                self.assertEqual(res_pro.json()["amount_paise"], 798500)
+                self.assertEqual(res_pro.json()["plan_id"], "professional")
+
+                # 3. Premium Annual = ₹10,788 -> 1078800 paise
+                res_prem = self.client.post(
+                    "/api/billing/create-order",
+                    headers=hdr_plan,
+                    json={"plan_id": "premium", "billing_cycle": "annual"},
+                )
+                self.assertEqual(res_prem.status_code, 200)
+                self.assertEqual(res_prem.json()["amount_paise"], 1078800)
+
+                # 4. Invalid plan rejected with 400
+                res_bad = self.client.post(
+                    "/api/billing/create-order",
+                    headers=hdr_plan,
+                    json={"plan_id": "enterprise_fake", "billing_cycle": "annual"},
+                )
+                self.assertEqual(res_bad.status_code, 400)
+
+            # Verify payment signature for Standard Monthly first (extends 30 days)
+            secret = os.environ["RAZORPAY_KEY_SECRET"].encode("utf-8")
+            sig_std = hmac.new(secret, b"order_std_m_01|pay_std_01", hashlib.sha256).hexdigest()
+            ver_std = self.client.post(
+                "/api/billing/verify-payment",
+                headers=hdr_plan,
+                json={
+                    "razorpay_order_id": "order_std_m_01",
+                    "razorpay_payment_id": "pay_std_01",
+                    "razorpay_signature": sig_std,
+                },
+            )
+            self.assertEqual(ver_std.status_code, 200)
+            self.assertEqual(ver_std.json()["plan_type"], "standard_monthly")
+            self.assertEqual(ver_std.json()["subscription_status"], "active")
+            self.assertLessEqual(ver_std.json()["days_remaining"], 31)
+
+            # Verify Professional Annual extends from expiry by +365 days
+            sig_pro = hmac.new(secret, b"order_pro_a_02|pay_pro_02", hashlib.sha256).hexdigest()
+            ver_pro = self.client.post(
+                "/api/billing/verify-payment",
+                headers=hdr_plan,
+                json={
+                    "razorpay_order_id": "order_pro_a_02",
+                    "razorpay_payment_id": "pay_pro_02",
+                    "razorpay_signature": sig_pro,
+                },
+            )
+            self.assertEqual(ver_pro.status_code, 200)
+            self.assertEqual(ver_pro.json()["plan_type"], "professional_annual")
+            self.assertGreaterEqual(ver_pro.json()["days_remaining"], 390)
+
 
 if __name__ == "__main__":
     unittest.main()

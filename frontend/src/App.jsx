@@ -7,6 +7,7 @@ import CheckoutModal from './components/CheckoutModal';
 import HeldBillsModal, { getHeldBillsCount, holdCurrentCart } from './components/HeldBillsModal';
 import Login from './components/Login';
 import LandingPage from './components/LandingPage';
+import LegalPage from './components/LegalPage';
 import Layout from './components/Layout';
 import SalesHistory from './components/SalesHistory';
 import Payments from './components/Payments';
@@ -251,6 +252,9 @@ function App() {
                     path="/login"
                     element={!user ? <Login /> : <Navigate to="/" replace />}
                 />
+                <Route path="/terms" element={<LegalPage type="terms" />} />
+                <Route path="/privacy" element={<LegalPage type="privacy" />} />
+                <Route path="/refund-policy" element={<LegalPage type="refund" />} />
 
                 <Route
                     path="/"

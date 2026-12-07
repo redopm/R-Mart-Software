@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import {
     Settings,
     Store,
@@ -15,12 +15,17 @@ import {
     Bluetooth,
     Database,
     Sparkles,
+    Plus,
+    Minus,
+    ArrowRight,
+    ArrowLeft,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useWeighingScale } from '../hooks/useWeighingScale';
 import { useBluetoothPrinter } from '../hooks/useBluetoothPrinter';
-import { startYearlySubscriptionCheckout } from '../utils/razorpay';
+import { startSubscriptionCheckout } from '../utils/razorpay';
+import { PLANS, ADDONS, calculatePlanTotal } from '../utils/plans';
 import GettingStarted from './GettingStarted';
 import { BUSINESS_TYPES } from '../utils/industryConfig';
 
@@ -152,14 +157,46 @@ const BusinessDetails = () => {
         }
     };
 
-    const handleUpgradeYearly = async () => {
+    const [wizardStep, setWizardStep] = useState(1); // 1: Plan | 2: Add-Ons | 3: Pay | 4: Confirmation
+    const [selectedPlanId, setSelectedPlanId] = useState('professional');
+    const [billingCycle, setBillingCycle] = useState('annual');
+    const [addons, setAddons] = useState({
+        extra_users: 0,
+        extra_registers: 0,
+        extra_locations: 0,
+    });
+    const [confirmedOrderSummary, setConfirmedOrderSummary] = useState(null);
+
+    const adjustAddon = (key, delta) => {
+        setAddons((prev) => ({
+            ...prev,
+            [key]: Math.max(0, (prev[key] || 0) + delta),
+        }));
+    };
+
+    const planSummary = calculatePlanTotal(selectedPlanId, billingCycle, addons);
+
+    const handleUpgradePlan = async () => {
         setUpgrading(true);
-        await startYearlySubscriptionCheckout({
+        await startSubscriptionCheckout({
+            planPayload: {
+                plan_id: selectedPlanId,
+                billing_cycle: billingCycle,
+                extra_users: addons.extra_users,
+                extra_registers: addons.extra_registers,
+                extra_locations: addons.extra_locations,
+            },
             onSuccess: async (statusData) => {
                 setBillingStatus(statusData);
                 await refreshShopProfile();
+                setConfirmedOrderSummary({
+                    planName: planSummary.plan.name,
+                    billingCycle,
+                    grandTotal: planSummary.grandTotal,
+                    statusData,
+                });
                 setUpgrading(false);
-                alert('Yearly Pro Subscription activated!');
+                setWizardStep(4);
             },
             onError: (msg) => {
                 setUpgrading(false);
@@ -448,17 +485,21 @@ const BusinessDetails = () => {
                         </button>
                     </div>
 
-                    {/* Subscription Card */}
-                    <div className={`bg-white p-6 rounded-xl border border-orange-200 shadow-sm space-y-4 ${settingsTab !== 'subscription' ? 'hidden' : ''}`}>
-                        <div className="flex items-center justify-between">
+                    {/* Subscription 4-Step Wizard Card */}
+                    <div className={`bg-white p-6 rounded-xl border border-orange-200 shadow-sm space-y-5 ${settingsTab !== 'subscription' ? 'hidden' : ''}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 bg-amber-100 text-amber-600 rounded-lg flex items-center justify-center">
                                     <Crown size={20} />
                                 </div>
                                 <div>
-                                    <h2 className="text-lg font-bold text-gray-800">ChhotaShop Subscription</h2>
+                                    <h2 className="text-lg font-bold text-gray-800">ChhotaShop Subscription &amp; Add-Ons</h2>
                                     <p className="text-xs text-gray-500">
-                                        Status:{' '}
+                                        Current Plan:{' '}
+                                        <span className="font-bold uppercase text-gray-800">
+                                            {billingStatus?.plan_type || 'trial'}
+                                        </span>
+                                        {' • '}Status:{' '}
                                         <span className="font-bold uppercase text-orange-600">
                                             {billingStatus?.effective_status || 'trialing'}
                                         </span>
@@ -466,23 +507,253 @@ const BusinessDetails = () => {
                                     </p>
                                 </div>
                             </div>
-                            <span className="text-sm font-black text-gray-800">
-                                ₹{(billingStatus?.yearly_price_inr || 2999).toLocaleString('en-IN')}/yr
-                            </span>
                         </div>
 
-                        <button
-                            type="button"
-                            onClick={handleUpgradeYearly}
-                            disabled={upgrading}
-                            className="w-full py-2.5 bg-gray-900 hover:bg-black text-white rounded-lg font-bold text-sm shadow transition"
-                        >
-                            {upgrading
-                                ? 'Opening Razorpay...'
-                                : billingStatus?.effective_status === 'active'
-                                ? 'Extend Yearly Plan (+1 Year)'
-                                : `Upgrade to Yearly Pro (₹${(billingStatus?.yearly_price_inr || 2999).toLocaleString('en-IN')}/yr)`}
-                        </button>
+                        {/* 4-Step Indicator */}
+                        <div className="grid grid-cols-4 gap-1.5 bg-gray-50 p-1.5 rounded-xl border border-gray-200 text-center">
+                            {[
+                                { step: 1, label: '1. Plan' },
+                                { step: 2, label: '2. Add-Ons' },
+                                { step: 3, label: '3. Pay' },
+                                { step: 4, label: '4. Done' },
+                            ].map((s) => (
+                                <button
+                                    key={s.step}
+                                    type="button"
+                                    onClick={() => s.step < 4 && setWizardStep(s.step)}
+                                    disabled={s.step === 4 && wizardStep !== 4}
+                                    className={`py-1.5 px-2 rounded-lg text-xs font-bold transition ${
+                                        wizardStep === s.step
+                                            ? 'bg-orange-600 text-white shadow-xs'
+                                            : wizardStep > s.step
+                                            ? 'bg-emerald-50 text-emerald-700'
+                                            : 'text-gray-500'
+                                    }`}
+                                >
+                                    {s.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Step 1: Select Plan & Cycle */}
+                        {wizardStep === 1 && (
+                            <div className="space-y-4">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-xs font-bold text-gray-600 uppercase">Billing Cycle</span>
+                                    <div className="inline-flex bg-gray-100 p-0.5 rounded-lg">
+                                        <button
+                                            type="button"
+                                            onClick={() => setBillingCycle('annual')}
+                                            className={`px-3 py-1 rounded-md text-xs font-bold transition ${
+                                                billingCycle === 'annual' ? 'bg-white text-orange-600 shadow-xs' : 'text-gray-600'
+                                            }`}
+                                        >
+                                            Annual (Save 17%)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setBillingCycle('monthly')}
+                                            className={`px-3 py-1 rounded-md text-xs font-bold transition ${
+                                                billingCycle === 'monthly' ? 'bg-white text-orange-600 shadow-xs' : 'text-gray-600'
+                                            }`}
+                                        >
+                                            Monthly
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    {PLANS.map((plan) => {
+                                        const active = selectedPlanId === plan.id;
+                                        const price = billingCycle === 'annual' ? plan.annualTotalInr : plan.monthlyInr;
+                                        return (
+                                            <button
+                                                key={plan.id}
+                                                type="button"
+                                                onClick={() => setSelectedPlanId(plan.id)}
+                                                className={`text-left p-3.5 rounded-xl border transition ${
+                                                    active
+                                                        ? 'border-orange-600 bg-orange-50 ring-2 ring-orange-200'
+                                                        : 'border-gray-200 hover:border-orange-300 bg-white'
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-xs font-extrabold uppercase text-gray-900">{plan.name}</span>
+                                                    {plan.popular && (
+                                                        <span className="text-[10px] font-bold bg-orange-600 text-white px-2 py-0.5 rounded-full">
+                                                            Popular
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-xl font-black text-gray-900 mt-2">
+                                                    ₹{price.toLocaleString('en-IN')}
+                                                    <span className="text-xs font-semibold text-gray-500">
+                                                        /{billingCycle === 'annual' ? 'yr' : 'mo'}
+                                                    </span>
+                                                </p>
+                                                <p className="text-[11px] text-gray-500 mt-1">
+                                                    {plan.limits[0]} • {plan.limits[1]} • {plan.limits[2]}
+                                                </p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setWizardStep(2)}
+                                    className="w-full py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-bold text-sm inline-flex items-center justify-center gap-2 transition"
+                                >
+                                    Continue to Add-Ons <ArrowRight size={16} />
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Step 2: Modular Add-Ons */}
+                        {wizardStep === 2 && (
+                            <div className="space-y-4">
+                                <div className="space-y-2.5">
+                                    {ADDONS.map((addon) => {
+                                        const qty = addons[addon.key] || 0;
+                                        const unitPrice = billingCycle === 'annual' ? addon.annualInr : addon.monthlyInr;
+                                        return (
+                                            <div
+                                                key={addon.key}
+                                                className="flex items-center justify-between p-3 rounded-xl border border-gray-200 bg-gray-50"
+                                            >
+                                                <div>
+                                                    <p className="text-sm font-bold text-gray-900">{addon.label}</p>
+                                                    <p className="text-xs text-gray-500">
+                                                        ₹{unitPrice.toLocaleString('en-IN')} /{addon.unit}/
+                                                        {billingCycle === 'annual' ? 'yr' : 'mo'}
+                                                    </p>
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => adjustAddon(addon.key, -1)}
+                                                        className="w-7 h-7 rounded-lg bg-white border border-gray-300 flex items-center justify-center hover:bg-gray-100"
+                                                    >
+                                                        <Minus size={14} />
+                                                    </button>
+                                                    <span className="w-6 text-center text-sm font-bold">{qty}</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => adjustAddon(addon.key, 1)}
+                                                        className="w-7 h-7 rounded-lg bg-white border border-gray-300 flex items-center justify-center hover:bg-gray-100"
+                                                    >
+                                                        <Plus size={14} />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="flex gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setWizardStep(1)}
+                                        className="px-4 py-2.5 border border-gray-300 rounded-lg font-bold text-xs text-gray-700 inline-flex items-center gap-1"
+                                    >
+                                        <ArrowLeft size={14} /> Back
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setWizardStep(3)}
+                                        className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-bold text-sm inline-flex items-center justify-center gap-2 transition"
+                                    >
+                                        Review &amp; Pay (₹{planSummary.grandTotal.toLocaleString('en-IN')}) <ArrowRight size={16} />
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Step 3: Order Summary & Pay */}
+                        {wizardStep === 3 && (
+                            <div className="space-y-4">
+                                <div className="bg-orange-50 border border-orange-200 rounded-xl p-4 space-y-2 text-xs">
+                                    <div className="flex justify-between font-bold text-gray-900">
+                                        <span>
+                                            ChhotaShop {planSummary.plan.name} ({billingCycle === 'annual' ? 'Annual' : 'Monthly'})
+                                        </span>
+                                        <span>₹{planSummary.baseTotal.toLocaleString('en-IN')}</span>
+                                    </div>
+                                    {planSummary.addonBreakdown
+                                        .filter((a) => a.qty > 0)
+                                        .map((a) => (
+                                            <div key={a.key} className="flex justify-between text-gray-600">
+                                                <span>
+                                                    {a.label} × {a.qty}
+                                                </span>
+                                                <span>₹{a.subtotal.toLocaleString('en-IN')}</span>
+                                            </div>
+                                        ))}
+                                    <div className="border-t border-orange-200 pt-2 flex justify-between text-sm font-black text-orange-700">
+                                        <span>Total Payable Now</span>
+                                        <span>₹{planSummary.grandTotal.toLocaleString('en-IN')}</span>
+                                    </div>
+                                </div>
+
+                                <p className="text-[11px] text-gray-500 leading-relaxed">
+                                    By clicking Pay via Razorpay, you agree to ChhotaShop’s{' '}
+                                    <Link to="/terms" target="_blank" className="text-orange-600 font-semibold hover:underline">
+                                        Terms of Service
+                                    </Link>
+                                    ,{' '}
+                                    <Link to="/privacy" target="_blank" className="text-orange-600 font-semibold hover:underline">
+                                        Privacy Policy
+                                    </Link>
+                                    , and{' '}
+                                    <Link to="/refund-policy" target="_blank" className="text-orange-600 font-semibold hover:underline">
+                                        Refund Policy
+                                    </Link>
+                                    .
+                                </p>
+
+                                <div className="flex gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setWizardStep(2)}
+                                        className="px-4 py-2.5 border border-gray-300 rounded-lg font-bold text-xs text-gray-700 inline-flex items-center gap-1"
+                                    >
+                                        <ArrowLeft size={14} /> Add-Ons
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleUpgradePlan}
+                                        disabled={upgrading}
+                                        className="flex-1 py-2.5 bg-gray-900 hover:bg-black text-white rounded-lg font-bold text-sm shadow transition"
+                                    >
+                                        {upgrading
+                                            ? 'Opening Razorpay...'
+                                            : `Pay ₹${planSummary.grandTotal.toLocaleString('en-IN')} via Razorpay`}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Step 4: Confirmation */}
+                        {wizardStep === 4 && (
+                            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 text-center space-y-2">
+                                <CheckCircle2 size={32} className="text-emerald-600 mx-auto" />
+                                <h3 className="font-extrabold text-emerald-900 text-base">
+                                    Subscription Activated!
+                                </h3>
+                                <p className="text-xs text-emerald-800">
+                                    ChhotaShop {confirmedOrderSummary?.planName} (₹
+                                    {confirmedOrderSummary?.grandTotal?.toLocaleString('en-IN')}) is now active for{' '}
+                                    {confirmedOrderSummary?.statusData?.days_remaining || 365} days.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => setWizardStep(1)}
+                                    className="mt-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"
+                                >
+                                    Done
+                                </button>
+                            </div>
+                        )}
 
                         {billingStatus?.payments?.length > 0 && (
                             <div className="border-t pt-3">

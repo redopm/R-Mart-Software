@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime, date
 from models import CustomerType, SaleType, PaymentMode, UserRole, Unit, ItemType, AdjustmentMode
@@ -100,6 +100,14 @@ class SubscriptionStatusResponse(BaseModel):
     payments: List[SubscriptionPaymentResponse] = []
 
 
+class BillingOrderCreateRequest(BaseModel):
+    plan_id: str = "yearly_pro"  # standard, professional, premium, yearly_pro
+    billing_cycle: str = "annual"  # annual, monthly
+    extra_users: int = Field(default=0, ge=0, le=100)
+    extra_registers: int = Field(default=0, ge=0, le=50)
+    extra_locations: int = Field(default=0, ge=0, le=50)
+
+
 class BillingOrderCreateResponse(BaseModel):
     order_id: str
     amount_paise: int
@@ -107,6 +115,9 @@ class BillingOrderCreateResponse(BaseModel):
     key_id: str
     shop_name: str
     owner_email: Optional[str] = None
+    plan_id: str = "yearly_pro"
+    billing_cycle: str = "annual"
+    plan_label: str = "ChhotaShop Yearly Pro License"
 
 
 class BillingVerifyRequest(BaseModel):
