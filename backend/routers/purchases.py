@@ -7,9 +7,9 @@ import uuid
 import models
 import schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_inventory_access
 
-router = APIRouter(prefix="/api/purchases", tags=["Purchase Orders"])
+router = APIRouter(prefix="/api/purchases", tags=["Purchase Orders"], dependencies=[Depends(require_inventory_access)])
 
 
 @router.post("/", response_model=schemas.PurchaseOrderResponse)

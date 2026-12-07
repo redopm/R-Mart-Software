@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
     Plus,
     Tag,
@@ -23,6 +24,8 @@ import {
     Camera,
     Sparkles,
     PackagePlus,
+    Archive,
+    RotateCcw,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -31,6 +34,7 @@ import CameraBarcodeScannerModal from './CameraBarcodeScannerModal';
 
 const Inventory = () => {
     const { shopProfile } = useAuth();
+    const [searchParams, setSearchParams] = useSearchParams();
     const [activeTab, setActiveTab] = useState('items'); // 'items' | 'categories' | 'adjustments' | 'batches' | 'groups'
     const [loading, setLoading] = useState(true);
     const [viewMode, setViewMode] = useState('list');
@@ -62,6 +66,9 @@ const Inventory = () => {
     const [quickRestockProduct, setQuickRestockProduct] = useState(null);
     const [quickRestockQty, setQuickRestockQty] = useState('1');
     const [restocking, setRestocking] = useState(false);
+    const [suggestedCategoryName, setSuggestedCategoryName] = useState(null);
+    const [creatingCategory, setCreatingCategory] = useState(false);
+    const [showArchived, setShowArchived] = useState(false);
 
     const [categoryForm, setCategoryForm] = useState({ name: '', parent_id: '', image_url: '' });
     const [batchForm, setBatchForm] = useState({ product_id: '', batch_number: '', mfg_date: '', expiry_date: '', quantity: 1 });
@@ -111,7 +118,7 @@ const Inventory = () => {
         setLoading(true);
         try {
             const [prodRes, catRes, adjRes, venRes, batchRes, grpRes] = await Promise.all([
-                api.get('/products/?limit=500'),
+                api.get('/products/?limit=500&include_inactive=true'),
                 api.get('/categories/'),
                 api.get('/inventory/adjustments'),
                 api.get('/vendors/'),
@@ -135,17 +142,42 @@ const Inventory = () => {
         fetchAll();
     }, []);
 
+    useEffect(() => {
+        const action = searchParams.get('action');
+        if (!action) return;
+        if (action === 'new-item') {
+            setActiveTab('items');
+            openCreateProduct();
+        } else if (action === 'scan') {
+            setActiveTab('items');
+            setCameraScanTarget('intake');
+        } else if (action === 'new-batch') {
+            setActiveTab('batches');
+            openCreateBatch();
+        } else if (action === 'new-adjustment') {
+            setActiveTab('adjustments');
+            setIsAdjustmentModalOpen(true);
+        }
+        setSearchParams({}, { replace: true });
+    }, [searchParams, setSearchParams]);
+
+    const archivedCount = useMemo(
+        () => products.filter((p) => p.is_active === false).length,
+        [products]
+    );
+
     const q = searchTerm.trim().toLowerCase();
     const filteredProducts = useMemo(() => {
-        if (!q) return products;
-        return products.filter(
+        const visible = showArchived ? products : products.filter((p) => p.is_active !== false);
+        if (!q) return visible;
+        return visible.filter(
             (p) =>
                 (p.name || '').toLowerCase().includes(q) ||
                 (p.sku || '').toLowerCase().includes(q) ||
                 (p.barcode || '').toLowerCase().includes(q) ||
                 (p.brand || '').toLowerCase().includes(q)
         );
-    }, [products, q]);
+    }, [products, q, showArchived]);
 
     const filteredCategories = useMemo(
         () => (!q ? categories : categories.filter((c) => (c.name || '').toLowerCase().includes(q))),
@@ -181,14 +213,32 @@ const Inventory = () => {
     const openCreateProduct = () => {
         setEditingProductId(null);
         setLookupBanner(null);
+        setSuggestedCategoryName(null);
         setProductForm(initialProductForm);
         setIsProductModalOpen(true);
+    };
+
+    const handleCreateSuggestedCategory = async () => {
+        if (!suggestedCategoryName || creatingCategory) return;
+        setCreatingCategory(true);
+        try {
+            const res = await api.post('/categories/', { name: suggestedCategoryName });
+            const created = res.data;
+            setCategories((prev) => [...prev, created]);
+            setProductForm((prev) => ({ ...prev, category_id: String(created.id) }));
+            setSuggestedCategoryName(null);
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Could not create category');
+        } finally {
+            setCreatingCategory(false);
+        }
     };
 
     const lookupAndHandleBarcode = async (rawBarcode, { fromProductModal = false } = {}) => {
         const clean = (rawBarcode || '').trim();
         if (!clean) return;
         setLookupLoading(true);
+        setSuggestedCategoryName(null);
         try {
             const res = await api.get(`/products/lookup-barcode/${encodeURIComponent(clean)}`);
             const data = res.data;
@@ -208,33 +258,45 @@ const Inventory = () => {
             }
 
             const sug = data.suggestion || {};
+            const resolvedGst = sug.gst_rate !== null && sug.gst_rate !== undefined ? sug.gst_rate : 5;
+            const resolvedMatchedCat = sug.matched_category_id ? String(sug.matched_category_id) : '';
+            if (!resolvedMatchedCat && sug.suggested_category_name) {
+                setSuggestedCategoryName(sug.suggested_category_name);
+            }
+
             if (!fromProductModal) {
                 setEditingProductId(null);
                 setProductForm({
                     ...initialProductForm,
                     barcode: clean,
+                    sku: sug.sku || '',
                     name: sug.name || '',
                     brand: sug.brand || '',
                     manufacturer: sug.manufacturer || '',
+                    category_id: resolvedMatchedCat,
                     unit: sug.unit || 'pcs',
                     weight: sug.weight ?? 0,
                     hsn_code: sug.hsn_code || '',
-                    gst_rate: sug.gst_rate ?? 5,
+                    gst_rate: resolvedGst,
                     mrp: sug.mrp ?? 0,
+                    retail_price: sug.mrp ?? 0,
                 });
                 setIsProductModalOpen(true);
             } else {
                 setProductForm((prev) => ({
                     ...prev,
                     barcode: clean,
+                    sku: prev.sku?.trim() ? prev.sku : sug.sku || prev.sku,
                     name: prev.name?.trim() ? prev.name : sug.name || prev.name,
                     brand: prev.brand?.trim() ? prev.brand : sug.brand || prev.brand,
                     manufacturer: prev.manufacturer?.trim() ? prev.manufacturer : sug.manufacturer || prev.manufacturer,
+                    category_id: prev.category_id ? prev.category_id : resolvedMatchedCat,
                     unit: sug.unit || prev.unit,
                     weight: prev.weight ? prev.weight : sug.weight ?? prev.weight,
                     hsn_code: prev.hsn_code?.trim() ? prev.hsn_code : sug.hsn_code || prev.hsn_code,
                     gst_rate: sug.gst_rate !== null && sug.gst_rate !== undefined ? sug.gst_rate : prev.gst_rate,
                     mrp: prev.mrp ? prev.mrp : sug.mrp ?? prev.mrp,
+                    retail_price: prev.retail_price ? prev.retail_price : sug.mrp ?? prev.retail_price,
                 }));
             }
 
@@ -243,9 +305,12 @@ const Inventory = () => {
                     data.source === 'openfoodfacts'
                         ? 'OpenFoodFacts FMCG Database'
                         : 'ChhotaShop Shared Master Catalog';
+                const gstHint = sug.hsn_code
+                    ? ` (HSN ${sug.hsn_code}, GST ${resolvedGst}% suggested — verify & enter Cost/Stock)`
+                    : ' — verify HSN/GST & enter Cost/Retail Price & Stock Qty';
                 setLookupBanner({
                     type: 'success',
-                    text: `Auto-filled from ${srcLabel}! Enter Cost/Retail Price & Stock Qty to save.`,
+                    text: `Auto-filled from ${srcLabel}${gstHint}`,
                     imageUrl: sug.image_url || null,
                 });
             } else {
@@ -289,6 +354,7 @@ const Inventory = () => {
     const openEditProduct = (p) => {
         setEditingProductId(p.id);
         setLookupBanner(null);
+        setSuggestedCategoryName(null);
         setProductForm({
             ...initialProductForm,
             item_type: p.item_type || 'Goods',
@@ -356,13 +422,30 @@ const Inventory = () => {
         }
     };
 
+    const handleToggleArchiveProduct = async (p) => {
+        const restoring = p.is_active === false;
+        try {
+            await api.patch(`/products/${p.id}/archive`, { is_active: restoring });
+            fetchAll();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to update product archive status');
+        }
+    };
+
     const handleDeleteProduct = async (p) => {
         if (!window.confirm(`Delete "${p.name}"?`)) return;
         try {
             await api.delete(`/products/${p.id}`);
             fetchAll();
         } catch (err) {
-            alert(err.response?.data?.detail || 'Cannot delete product');
+            const msg = err.response?.data?.detail || 'Cannot delete product';
+            if (err.response?.status === 400 && /sales invoices/i.test(msg)) {
+                if (window.confirm(`${msg}\n\nDo you want to Archive / Hide "${p.name}" from POS counter instead?`)) {
+                    handleToggleArchiveProduct(p);
+                }
+            } else {
+                alert(msg);
+            }
         }
     };
 
@@ -699,23 +782,38 @@ const Inventory = () => {
                         />
                     </div>
                     {activeTab === 'items' && (
-                        <div className="flex bg-gray-200 p-1 rounded-lg ml-4">
-                            <button
-                                onClick={() => setViewMode('list')}
-                                className={`p-1.5 rounded-md transition-colors ${
-                                    viewMode === 'list' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
-                                }`}
-                            >
-                                <List size={18} />
-                            </button>
-                            <button
-                                onClick={() => setViewMode('grid')}
-                                className={`p-1.5 rounded-md transition-colors ${
-                                    viewMode === 'grid' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
-                                }`}
-                            >
-                                <LayoutGrid size={18} />
-                            </button>
+                        <div className="flex items-center gap-2.5 ml-4">
+                            {archivedCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowArchived(!showArchived)}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                        showArchived
+                                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                            : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'
+                                    }`}
+                                >
+                                    {showArchived ? `Showing All (incl. ${archivedCount} Archived)` : `Show Archived (${archivedCount})`}
+                                </button>
+                            )}
+                            <div className="flex bg-gray-200 p-1 rounded-lg">
+                                <button
+                                    onClick={() => setViewMode('list')}
+                                    className={`p-1.5 rounded-md transition-colors ${
+                                        viewMode === 'list' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
+                                    }`}
+                                >
+                                    <List size={18} />
+                                </button>
+                                <button
+                                    onClick={() => setViewMode('grid')}
+                                    className={`p-1.5 rounded-md transition-colors ${
+                                        viewMode === 'grid' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
+                                    }`}
+                                >
+                                    <LayoutGrid size={18} />
+                                </button>
+                            </div>
                         </div>
                     )}
                 </div>
@@ -774,9 +872,21 @@ const Inventory = () => {
                                 {activeTab === 'items' &&
                                     viewMode === 'list' &&
                                     filteredProducts.map((p) => (
-                                        <tr key={p.id} className="border-b border-gray-50 hover:bg-orange-50/30">
+                                        <tr
+                                            key={p.id}
+                                            className={`border-b border-gray-50 hover:bg-orange-50/30 ${
+                                                p.is_active === false ? 'opacity-60 bg-gray-50/60' : ''
+                                            }`}
+                                        >
                                             <td className="py-3 pl-4">
-                                                <p className="font-bold text-gray-800">{p.name}</p>
+                                                <p className="font-bold text-gray-800 flex items-center gap-2">
+                                                    {p.name}
+                                                    {p.is_active === false && (
+                                                        <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-800">
+                                                            Archived
+                                                        </span>
+                                                    )}
+                                                </p>
                                                 <p className="text-xs text-gray-500">
                                                     {p.brand ? `${p.brand} • ` : ''}
                                                     {p.item_type}
@@ -813,6 +923,18 @@ const Inventory = () => {
                                                         className="text-blue-600 hover:underline text-xs font-bold flex items-center gap-1"
                                                     >
                                                         <Edit2 size={14} /> Edit
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleToggleArchiveProduct(p)}
+                                                        className={`px-2 py-1 rounded text-xs font-bold flex items-center gap-1 ${
+                                                            p.is_active === false
+                                                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                                                : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                                                        }`}
+                                                        title={p.is_active === false ? 'Restore to POS Counter' : 'Archive / Hide from POS Counter'}
+                                                    >
+                                                        {p.is_active === false ? <RotateCcw size={13} /> : <Archive size={13} />}
+                                                        {p.is_active === false ? 'Restore' : 'Archive'}
                                                     </button>
                                                     <button
                                                         onClick={() => handleDeleteProduct(p)}
@@ -863,6 +985,12 @@ const Inventory = () => {
                                                                         className="text-xs font-bold text-blue-600 hover:underline"
                                                                     >
                                                                         Edit
+                                                                    </button>
+                                                                    <button
+                                                                        onClick={() => handleToggleArchiveProduct(p)}
+                                                                        className="text-xs font-bold text-amber-700 hover:underline"
+                                                                    >
+                                                                        {p.is_active === false ? 'Restore' : 'Archive'}
                                                                     </button>
                                                                 </div>
                                                             </div>
@@ -1293,12 +1421,29 @@ const Inventory = () => {
                                         </div>
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Category</label>
-                                            <select value={productForm.category_id} onChange={(e) => setProductForm({ ...productForm, category_id: e.target.value })} className="w-full border p-2 rounded">
+                                            <select
+                                                value={productForm.category_id}
+                                                onChange={(e) => setProductForm({ ...productForm, category_id: e.target.value })}
+                                                className="w-full border p-2 rounded"
+                                            >
                                                 <option value="">Select Category</option>
                                                 {categories.map((c) => (
                                                     <option key={c.id} value={c.id}>{c.name}</option>
                                                 ))}
                                             </select>
+                                            {suggestedCategoryName && !productForm.category_id && (
+                                                <button
+                                                    type="button"
+                                                    disabled={creatingCategory}
+                                                    onClick={handleCreateSuggestedCategory}
+                                                    className="mt-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-md inline-flex items-center gap-1"
+                                                >
+                                                    <Plus size={12} />
+                                                    {creatingCategory
+                                                        ? 'Creating...'
+                                                        : `Create & Select "${suggestedCategoryName}"`}
+                                                </button>
+                                            )}
                                         </div>
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Item Group</label>

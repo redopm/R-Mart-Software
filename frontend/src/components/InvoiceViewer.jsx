@@ -309,6 +309,12 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                                         <span>- ₹{computed.discount.toFixed(2)}</span>
                                     </div>
                                 )}
+                                {Number(sale?.loyalty_discount || 0) > 0 && (
+                                    <div className="flex justify-between text-purple-700 text-[11px]">
+                                        <span>Loyalty Points ({sale.loyalty_points_redeemed || 0} pts)</span>
+                                        <span>- ₹{Number(sale.loyalty_discount).toFixed(2)}</span>
+                                    </div>
+                                )}
                                 <div className="flex justify-between font-bold text-base pt-1">
                                     <span>GRAND TOTAL</span>
                                     <span>₹{computed.finalAmount.toFixed(2)}</span>
@@ -345,19 +351,33 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
 
                             {computed.slabs.length > 0 && (
                                 <div className="w-full text-left text-[10px] mb-2 border-b border-gray-400 pb-2">
-                                    <div className="text-center font-bold mb-1">GST Breakup (Inclusive)</div>
+                                    <div className="text-center font-bold mb-1">
+                                        {sale?.is_igst ? 'IGST Breakup (Inclusive)' : 'GST Breakup (Inclusive)'}
+                                    </div>
                                     <div className="flex font-bold border-b border-dashed border-gray-300 pb-0.5 mb-0.5">
                                         <span className="w-12">GST%</span>
                                         <span className="flex-1 text-right">Taxable</span>
-                                        <span className="w-14 text-right">CGST</span>
-                                        <span className="w-14 text-right">SGST</span>
+                                        {sale?.is_igst ? (
+                                            <span className="w-16 text-right">IGST</span>
+                                        ) : (
+                                            <>
+                                                <span className="w-14 text-right">CGST</span>
+                                                <span className="w-14 text-right">SGST</span>
+                                            </>
+                                        )}
                                     </div>
                                     {computed.slabs.map((slab, i) => (
                                         <div key={i} className="flex">
                                             <span className="w-12">{slab.rate.toFixed(1)}%</span>
                                             <span className="flex-1 text-right">{slab.taxable.toFixed(2)}</span>
-                                            <span className="w-14 text-right">{slab.cgst.toFixed(2)}</span>
-                                            <span className="w-14 text-right">{slab.sgst.toFixed(2)}</span>
+                                            {sale?.is_igst ? (
+                                                <span className="w-16 text-right">{(slab.cgst + slab.sgst).toFixed(2)}</span>
+                                            ) : (
+                                                <>
+                                                    <span className="w-14 text-right">{slab.cgst.toFixed(2)}</span>
+                                                    <span className="w-14 text-right">{slab.sgst.toFixed(2)}</span>
+                                                </>
+                                            )}
                                         </div>
                                     ))}
                                 </div>

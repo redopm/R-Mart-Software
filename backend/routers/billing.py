@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 import models
 import schemas
 from database import get_db
-from auth import get_current_user, is_shop_subscription_active
+from auth import get_current_user, is_shop_subscription_active, require_admin
 
 router = APIRouter(prefix="/api/billing", tags=["Subscription Billing"])
 
@@ -73,7 +73,7 @@ def get_billing_status(
 @router.post("/create-order", response_model=schemas.BillingOrderCreateResponse)
 def create_razorpay_order(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_admin),
 ):
     shop = db.query(models.Shop).filter(models.Shop.id == current_user.shop_id).first()
     if not shop:
@@ -139,7 +139,7 @@ def create_razorpay_order(
 def verify_razorpay_payment(
     req: schemas.BillingVerifyRequest,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_admin),
 ):
     shop_id = current_user.shop_id
     shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()

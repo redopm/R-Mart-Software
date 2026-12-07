@@ -47,6 +47,7 @@ class PaymentMode(str, enum.Enum):
 class UserRole(str, enum.Enum):
     ADMIN = "admin"
     CASHIER = "cashier"
+    INVENTORY_MANAGER = "inventory_manager"
 
 
 # ---------------- MULTI-TENANT SHOP & SUBSCRIPTION ---------------- #
@@ -245,6 +246,7 @@ class Product(Base):
 
     images_json = Column(String, nullable=True)
     is_composite = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
 
     group = relationship("ItemGroup", back_populates="variants")
     category_rel = relationship("Category", back_populates="products")
@@ -457,6 +459,8 @@ class Sale(Base):
     cash_tendered = Column(Float, nullable=True)
     change_returned = Column(Float, default=0.0)
     store_credit_used = Column(Float, default=0.0)
+    loyalty_points_redeemed = Column(Integer, default=0)
+    loyalty_discount = Column(Float, default=0.0)
     is_igst = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 

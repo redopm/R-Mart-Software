@@ -9,6 +9,9 @@ import {
     RefreshCw,
     FileSpreadsheet,
     Wallet,
+    Search,
+    ArrowLeft,
+    BookOpen,
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -23,9 +26,14 @@ const Reports = () => {
 
     const [startDate, setStartDate] = useState(formatDateISO(thirtyAgo));
     const [endDate, setEndDate] = useState(formatDateISO(today));
-    const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'stock' | 'gst'
+    const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'stock' | 'gst' | 'catalog'
     const [analytics, setAnalytics] = useState(null);
     const [gstSummary, setGstSummary] = useState(null);
+    const [catalogList, setCatalogList] = useState([]);
+    const [catalogCategory, setCatalogCategory] = useState('All');
+    const [catalogSearch, setCatalogSearch] = useState('');
+    const [activeReport, setActiveReport] = useState(null);
+    const [reportLoading, setReportLoading] = useState(false);
     const [loading, setLoading] = useState(true);
     const [errorMsg, setErrorMsg] = useState('');
 
@@ -33,12 +41,14 @@ const Reports = () => {
         setLoading(true);
         setErrorMsg('');
         try {
-            const [aRes, gRes] = await Promise.all([
+            const [aRes, gRes, cRes] = await Promise.all([
                 api.get(`/reports/analytics?start_date=${startDate}&end_date=${endDate}`),
                 api.get(`/reports/gst-summary?start_date=${startDate}&end_date=${endDate}`),
+                api.get('/reports/catalog'),
             ]);
             setAnalytics(aRes.data);
             setGstSummary(gRes.data);
+            setCatalogList(cRes.data || []);
         } catch (err) {
             setErrorMsg(err.response?.data?.detail || 'Failed to load analytics reports.');
         } finally {
@@ -46,9 +56,47 @@ const Reports = () => {
         }
     }, [startDate, endDate]);
 
+    const openCatalogReport = async (reportId) => {
+        setReportLoading(true);
+        try {
+            const res = await api.get(
+                `/reports/catalog/${reportId}?start_date=${startDate}&end_date=${endDate}`
+            );
+            setActiveReport(res.data);
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to load report');
+        } finally {
+            setReportLoading(false);
+        }
+    };
+
+    const downloadCatalogCsv = async (reportId) => {
+        try {
+            const res = await api.get(
+                `/reports/catalog/${reportId}?start_date=${startDate}&end_date=${endDate}&export_csv=true`,
+                { responseType: 'blob' }
+            );
+            const url = window.URL.createObjectURL(new Blob([res.data]));
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `${reportId}_${startDate}_${endDate}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            link.parentNode.removeChild(link);
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to download CSV');
+        }
+    };
+
     useEffect(() => {
         fetchReports();
     }, [fetchReports]);
+
+    useEffect(() => {
+        if (activeTab === 'catalog' && activeReport?.report_id) {
+            openCatalogReport(activeReport.report_id);
+        }
+    }, [startDate, endDate]);
 
     const applyPreset = (days) => {
         const end = new Date();
@@ -197,6 +245,14 @@ const Reports = () => {
                     }`}
                 >
                     GSTR-1 / CA Tax Summary
+                </button>
+                <button
+                    onClick={() => { setActiveTab('catalog'); setActiveReport(null); }}
+                    className={`px-5 py-2.5 text-sm font-bold border-b-2 transition flex items-center gap-1.5 ${
+                        activeTab === 'catalog' ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-gray-500'
+                    }`}
+                >
+                    <BookOpen size={15} /> All Reports Hub ({catalogList.length || 16})
                 </button>
             </div>
 
@@ -389,6 +445,191 @@ const Reports = () => {
                         )}
                     </div>
                 </div>
+            ) : activeTab === 'catalog' ? (
+                /* Enterprise All Reports Hub (16 Reports + Interactive Viewer + CSV) */
+                activeReport ? (
+                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div className="p-4 border-b bg-gray-50 flex flex-wrap justify-between items-center gap-3">
+                            <div className="flex items-center gap-3">
+                                <button
+                                    onClick={() => setActiveReport(null)}
+                                    className="px-3 py-1.5 bg-white border border-gray-200 hover:bg-gray-100 rounded-lg text-xs font-bold flex items-center gap-1 text-gray-700"
+                                >
+                                    <ArrowLeft size={14} /> All Reports
+                                </button>
+                                <div>
+                                    <h3 className="font-bold text-gray-900">{activeReport.title}</h3>
+                                    <p className="text-xs text-gray-500">
+                                        {activeReport.category} • {activeReport.start_date} to {activeReport.end_date} ({activeReport.rows.length} rows)
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => downloadCatalogCsv(activeReport.report_id)}
+                                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow"
+                            >
+                                <Download size={14} /> Export CSV
+                            </button>
+                        </div>
+
+                        {reportLoading ? (
+                            <div className="p-10 text-center text-gray-400">Generating report...</div>
+                        ) : activeReport.rows.length === 0 ? (
+                            <div className="p-10 text-center text-gray-400 text-sm italic">
+                                No records found for this report in selected date range.
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead className="bg-gray-50 border-b text-xs font-bold text-gray-500 uppercase">
+                                        <tr>
+                                            {activeReport.columns.map((col) => (
+                                                <th
+                                                    key={col.key}
+                                                    className={`p-3 ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                                                >
+                                                    {col.label}
+                                                </th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y">
+                                        {activeReport.rows.map((row, idx) => (
+                                            <tr key={idx} className="hover:bg-gray-50">
+                                                {activeReport.columns.map((col) => {
+                                                    const val = row[col.key];
+                                                    let formatted = val ?? '-';
+                                                    if (col.format === 'currency' && typeof val === 'number') {
+                                                        formatted = `₹${val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                                                    } else if (col.format === 'percent' && typeof val === 'number') {
+                                                        formatted = `${val.toFixed(1)}%`;
+                                                    }
+                                                    return (
+                                                        <td
+                                                            key={col.key}
+                                                            className={`p-3 ${col.align === 'right' ? 'text-right font-semibold' : 'text-gray-800'}`}
+                                                        >
+                                                            {formatted}
+                                                        </td>
+                                                    );
+                                                })}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                    {activeReport.totals && Object.keys(activeReport.totals).length > 0 && (
+                                        <tfoot className="bg-gray-100 border-t-2 font-black text-gray-900">
+                                            <tr>
+                                                {activeReport.columns.map((col, cIdx) => {
+                                                    const tval = activeReport.totals[col.key];
+                                                    if (cIdx === 0 && tval === undefined) {
+                                                        return <td key={col.key} className="p-3">TOTAL</td>;
+                                                    }
+                                                    let formatted = '';
+                                                    if (tval !== undefined) {
+                                                        formatted =
+                                                            col.format === 'currency'
+                                                                ? `₹${Number(tval).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                                                : tval;
+                                                    }
+                                                    return (
+                                                        <td key={col.key} className={`p-3 ${col.align === 'right' ? 'text-right' : ''}`}>
+                                                            {formatted}
+                                                        </td>
+                                                    );
+                                                })}
+                                            </tr>
+                                        </tfoot>
+                                    )}
+                                </table>
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div className="p-4 border-b bg-gray-50 flex flex-wrap justify-between items-center gap-3">
+                            <div className="flex flex-wrap gap-1.5">
+                                {['All', 'Sales', 'Inventory', 'Receivables & Payables', 'GST & Compliance'].map((cat) => (
+                                    <button
+                                        key={cat}
+                                        onClick={() => setCatalogCategory(cat)}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                                            catalogCategory === cat
+                                                ? 'bg-emerald-600 text-white shadow-sm'
+                                                : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'
+                                        }`}
+                                    >
+                                        {cat}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="relative w-full sm:w-64">
+                                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                                <input
+                                    type="text"
+                                    value={catalogSearch}
+                                    onChange={(e) => setCatalogSearch(e.target.value)}
+                                    placeholder="Search reports..."
+                                    className="w-full pl-9 pr-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                            </div>
+                        </div>
+                        <table className="w-full text-sm">
+                            <thead className="bg-gray-50 border-b text-xs font-bold text-gray-500 uppercase">
+                                <tr>
+                                    <th className="p-3.5 text-left">Report Name</th>
+                                    <th className="p-3.5 text-left">Category</th>
+                                    <th className="p-3.5 text-left hidden md:table-cell">Description</th>
+                                    <th className="p-3.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                                {catalogList
+                                    .filter((r) => catalogCategory === 'All' || r.category === catalogCategory)
+                                    .filter((r) => {
+                                        const q = catalogSearch.trim().toLowerCase();
+                                        if (!q) return true;
+                                        return (
+                                            r.title.toLowerCase().includes(q) ||
+                                            r.category.toLowerCase().includes(q) ||
+                                            r.description.toLowerCase().includes(q)
+                                        );
+                                    })
+                                    .map((rep) => (
+                                        <tr key={rep.id} className="hover:bg-emerald-50/30">
+                                            <td className="p-3.5 font-bold text-gray-900">
+                                                <button
+                                                    onClick={() => openCatalogReport(rep.id)}
+                                                    className="hover:text-emerald-700 hover:underline text-left"
+                                                >
+                                                    {rep.title}
+                                                </button>
+                                            </td>
+                                            <td className="p-3.5">
+                                                <span className="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 text-xs font-bold">
+                                                    {rep.category}
+                                                </span>
+                                            </td>
+                                            <td className="p-3.5 text-xs text-gray-500 hidden md:table-cell">{rep.description}</td>
+                                            <td className="p-3.5 text-right space-x-2 whitespace-nowrap">
+                                                <button
+                                                    onClick={() => openCatalogReport(rep.id)}
+                                                    className="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-md text-xs font-bold"
+                                                >
+                                                    Open
+                                                </button>
+                                                <button
+                                                    onClick={() => downloadCatalogCsv(rep.id)}
+                                                    className="px-2.5 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md text-xs font-bold inline-flex items-center gap-1"
+                                                >
+                                                    <Download size={12} /> CSV
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )
             ) : (
                 /* GSTR-1 / CA Tax Summary Tab */
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">

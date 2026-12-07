@@ -3,10 +3,10 @@ from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_inventory_access
 from utils.audit import log_activity
 
-router = APIRouter(prefix="/api/inventory", tags=["Inventory Adjustments"])
+router = APIRouter(prefix="/api/inventory", tags=["Inventory Adjustments"], dependencies=[Depends(require_inventory_access)])
 
 
 @router.post("/adjust", response_model=schemas.InventoryAdjustmentResponse)

@@ -7,8 +7,15 @@ import re
 import requests
 import models, schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_inventory_access
 from utils.audit import log_activity
+from utils.fmcg_catalog import (
+    infer_manufacturer,
+    classify_indian_fmcg,
+    extract_mrp_from_text,
+    generate_auto_sku,
+    match_shop_category,
+)
 
 router = APIRouter(prefix="/api/products", tags=["Products"])
 
@@ -114,11 +121,19 @@ def _upsert_master_catalog(
         pass
 
 
+def _serialize_product_for_role(prod: models.Product, user: models.User) -> schemas.ProductResponse:
+    dto = schemas.ProductResponse.model_validate(prod, from_attributes=True)
+    if user.role == models.UserRole.CASHIER:
+        return dto.model_copy(update={"cost_price": 0.0})
+    return dto
+
+
 @router.post("/", response_model=schemas.ProductResponse)
 def create_product(
     product: schemas.ProductCreate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     shop_id = current_user.shop_id
 
@@ -214,12 +229,16 @@ def create_product(
 def get_products(
     search: str = None,
     category_id: int = None,
+    include_inactive: bool = False,
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
     query = db.query(models.Product).filter(models.Product.shop_id == current_user.shop_id)
+
+    if current_user.role == models.UserRole.CASHIER or not include_inactive:
+        query = query.filter((models.Product.is_active == True) | (models.Product.is_active.is_(None)))
 
     if search:
         query = query.filter(
@@ -230,7 +249,8 @@ def get_products(
     if category_id:
         query = query.filter(models.Product.category_id == category_id)
 
-    return query.offset(skip).limit(limit).all()
+    products = query.offset(skip).limit(limit).all()
+    return [_serialize_product_for_role(p, current_user) for p in products]
 
 
 @router.get("/csv-template", description="Get a starter CSV template for bulk uploads")
@@ -255,30 +275,97 @@ def get_product_by_barcode(
 ):
     product = (
         db.query(models.Product)
-        .filter(models.Product.shop_id == current_user.shop_id, models.Product.barcode == barcode)
+        .filter(
+            models.Product.shop_id == current_user.shop_id,
+            models.Product.barcode == barcode,
+            (models.Product.is_active == True) | (models.Product.is_active.is_(None)),
+        )
         .first()
     )
     if not product:
         raise HTTPException(status_code=404, detail="Product not found in inventory!")
-    return product
+    return _serialize_product_for_role(product, current_user)
+
+
+def _ensure_unique_shop_sku(db: Session, shop_id: int, base_sku: str) -> str:
+    candidate = base_sku
+    suffix = 2
+    while (
+        db.query(models.Product.id)
+        .filter(models.Product.shop_id == shop_id, models.Product.sku == candidate)
+        .first()
+    ):
+        candidate = f"{base_sku}-{suffix}"
+        suffix += 1
+    return candidate
+
+
+def _enrich_suggestion(
+    db: Session,
+    shop_id: int,
+    barcode: str,
+    name: str,
+    brand: Optional[str],
+    manufacturer: Optional[str],
+    brand_owner: Optional[str],
+    unit: str,
+    weight: Optional[float],
+    hsn_code: Optional[str],
+    gst_rate: Optional[float],
+    mrp: Optional[float],
+    image_url: Optional[str],
+    category_hint: Optional[str],
+):
+    fmcg = classify_indian_fmcg(name=name, brand=brand, category_hint=category_hint)
+    resolved_manufacturer = manufacturer or infer_manufacturer(brand=brand, brand_owner=brand_owner, name=name)
+    resolved_hsn = hsn_code or fmcg["hsn_code"]
+    resolved_gst = gst_rate if gst_rate is not None else fmcg["gst_rate"]
+    gst_inferred = bool(gst_rate is None and fmcg["gst_rate"] is not None)
+    resolved_mrp = mrp if (mrp is not None and mrp > 0) else extract_mrp_from_text(name)
+    suggested_cat_name = fmcg["category_name"] or (category_hint.split(",")[0].strip() if category_hint else None)
+    matched_cat_id, matched_cat_name = match_shop_category(db, shop_id, fmcg["category_name"], category_hint)
+    if matched_cat_name and not suggested_cat_name:
+        suggested_cat_name = matched_cat_name
+    base_sku = generate_auto_sku(name=name, brand=brand, barcode=barcode)
+    unique_sku = _ensure_unique_shop_sku(db, shop_id, base_sku)
+
+    return {
+        "barcode": barcode,
+        "sku": unique_sku,
+        "name": name,
+        "brand": brand,
+        "manufacturer": resolved_manufacturer,
+        "unit": unit or "pcs",
+        "weight": weight,
+        "hsn_code": resolved_hsn,
+        "gst_rate": resolved_gst,
+        "gst_inferred": gst_inferred,
+        "mrp": resolved_mrp,
+        "image_url": image_url,
+        "category_hint": category_hint,
+        "matched_category_id": matched_cat_id,
+        "suggested_category_name": suggested_cat_name,
+    }
 
 
 @router.get("/lookup-barcode/{barcode}")
 def lookup_barcode_smart(
     barcode: str,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_inventory_access),
 ):
     """3-level smart lookup: 1) Current Shop Inventory -> 2) Shared Master Catalog -> 3) OpenFoodFacts."""
     clean = (barcode or "").strip()
     if not clean:
         return {"found": False, "source": "none", "already_in_shop": False, "product": None, "suggestion": {}}
 
+    shop_id = current_user.shop_id
+
     # Level 1: Current Shop's Inventory (barcode or SKU match)
     shop_product = (
         db.query(models.Product)
         .filter(
-            models.Product.shop_id == current_user.shop_id,
+            models.Product.shop_id == shop_id,
             (models.Product.barcode == clean) | (models.Product.sku == clean),
         )
         .first()
@@ -292,6 +379,7 @@ def lookup_barcode_smart(
             "product": prod_dict,
             "suggestion": {
                 "barcode": shop_product.barcode or clean,
+                "sku": shop_product.sku,
                 "name": shop_product.name,
                 "brand": shop_product.brand,
                 "manufacturer": shop_product.manufacturer,
@@ -299,35 +387,41 @@ def lookup_barcode_smart(
                 "weight": shop_product.weight,
                 "hsn_code": shop_product.hsn_code,
                 "gst_rate": shop_product.gst_rate,
+                "gst_inferred": False,
                 "mrp": shop_product.mrp,
+                "matched_category_id": shop_product.category_id,
             },
         }
 
-    # Level 2: Shared Master Catalog
+    # Level 2: Shared Master Catalog (enriched with Indian FMCG HSN/GST/Manufacturer/Category/SKU if blank)
     catalog_item = (
         db.query(models.MasterBarcodeCatalog)
         .filter(models.MasterBarcodeCatalog.barcode == clean)
         .first()
     )
     if catalog_item:
+        suggestion = _enrich_suggestion(
+            db=db,
+            shop_id=shop_id,
+            barcode=catalog_item.barcode,
+            name=catalog_item.name,
+            brand=catalog_item.brand,
+            manufacturer=catalog_item.manufacturer,
+            brand_owner=None,
+            unit=catalog_item.unit or "pcs",
+            weight=catalog_item.weight,
+            hsn_code=catalog_item.hsn_code,
+            gst_rate=catalog_item.gst_rate,
+            mrp=catalog_item.mrp,
+            image_url=catalog_item.image_url,
+            category_hint=catalog_item.category_hint,
+        )
         return {
             "found": True,
             "source": "master_catalog",
             "already_in_shop": False,
             "product": None,
-            "suggestion": {
-                "barcode": catalog_item.barcode,
-                "name": catalog_item.name,
-                "brand": catalog_item.brand,
-                "manufacturer": catalog_item.manufacturer,
-                "unit": catalog_item.unit or "pcs",
-                "weight": catalog_item.weight,
-                "hsn_code": catalog_item.hsn_code,
-                "gst_rate": catalog_item.gst_rate,
-                "mrp": catalog_item.mrp,
-                "image_url": catalog_item.image_url,
-                "category_hint": catalog_item.category_hint,
-            },
+            "suggestion": suggestion,
         }
 
     # Level 3: OpenFoodFacts Public FMCG API (graceful fallback on network error/offline)
@@ -350,19 +444,41 @@ def lookup_barcode_smart(
                 if name:
                     raw_brands = (p.get("brands") or "").strip()
                     brand = raw_brands.split(",")[0].strip() if raw_brands else None
+                    brand_owner = (p.get("brand_owner") or "").strip() or None
                     unit, weight = _parse_quantity_to_unit_weight(p.get("quantity"))
                     image_url = p.get("image_front_small_url") or p.get("image_url") or None
                     category_hint = (p.get("categories") or "").split(",")[0].strip() or None
+
+                    suggestion = _enrich_suggestion(
+                        db=db,
+                        shop_id=shop_id,
+                        barcode=clean,
+                        name=name,
+                        brand=brand,
+                        manufacturer=None,
+                        brand_owner=brand_owner,
+                        unit=unit,
+                        weight=weight,
+                        hsn_code=None,
+                        gst_rate=None,
+                        mrp=None,
+                        image_url=image_url,
+                        category_hint=category_hint,
+                    )
 
                     _upsert_master_catalog(
                         db,
                         barcode=clean,
                         name=name,
                         brand=brand,
+                        manufacturer=suggestion["manufacturer"],
                         unit=unit,
                         weight=weight,
+                        hsn_code=suggestion["hsn_code"],
+                        gst_rate=suggestion["gst_rate"],
+                        mrp=suggestion["mrp"],
                         image_url=image_url,
-                        category_hint=category_hint,
+                        category_hint=category_hint or suggestion["suggested_category_name"],
                         source="openfoodfacts",
                     )
                     db.commit()
@@ -372,19 +488,7 @@ def lookup_barcode_smart(
                         "source": "openfoodfacts",
                         "already_in_shop": False,
                         "product": None,
-                        "suggestion": {
-                            "barcode": clean,
-                            "name": name,
-                            "brand": brand,
-                            "manufacturer": brand,
-                            "unit": unit,
-                            "weight": weight,
-                            "hsn_code": None,
-                            "gst_rate": None,
-                            "mrp": None,
-                            "image_url": image_url,
-                            "category_hint": category_hint,
-                        },
+                        "suggestion": suggestion,
                     }
     except Exception:
         pass
@@ -412,7 +516,7 @@ def get_product(
     )
     if not product:
         raise HTTPException(status_code=404, detail="Product not found!")
-    return product
+    return _serialize_product_for_role(product, current_user)
 
 
 @router.put("/{product_id}", response_model=schemas.ProductResponse)
@@ -421,6 +525,7 @@ def update_product(
     product: schemas.ProductCreate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     shop_id = current_user.shop_id
     db_product = (
@@ -485,6 +590,7 @@ def delete_product(
     product_id: int,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     shop_id = current_user.shop_id
     db_product = (
@@ -497,12 +603,43 @@ def delete_product(
 
     has_sales = db.query(models.SaleItem).filter(models.SaleItem.product_id == product_id).first()
     if has_sales:
-        raise HTTPException(status_code=400, detail="Cannot delete a product that already has sales invoices.")
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete a product that already has sales invoices. Use Archive/Hide instead.",
+        )
 
     log_activity(db, current_user, "PRODUCT_DELETED", "Product", db_product.id, f"Deleted {db_product.name}")
     db.delete(db_product)
     db.commit()
     return {"message": "Product deleted"}
+
+
+@router.patch("/{product_id}/archive", response_model=schemas.ProductResponse)
+def archive_or_restore_product(
+    product_id: int,
+    req: schemas.ProductArchiveRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
+):
+    shop_id = current_user.shop_id
+    db_product = (
+        db.query(models.Product)
+        .filter(models.Product.id == product_id, models.Product.shop_id == shop_id)
+        .first()
+    )
+    if not db_product:
+        raise HTTPException(status_code=404, detail="Product not found!")
+
+    current_state = True if db_product.is_active is None else bool(db_product.is_active)
+    next_state = (not current_state) if req.is_active is None else bool(req.is_active)
+    db_product.is_active = next_state
+
+    action = "PRODUCT_RESTORED" if next_state else "PRODUCT_ARCHIVED"
+    log_activity(db, current_user, action, "Product", db_product.id, f"{action}: {db_product.name}")
+    db.commit()
+    db.refresh(db_product)
+    return _serialize_product_for_role(db_product, current_user)
 
 
 @router.patch("/{product_id}/stock", response_model=schemas.ProductResponse)
@@ -511,6 +648,7 @@ def add_stock(
     stock: schemas.StockUpdate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     product = (
         db.query(models.Product)
@@ -531,6 +669,7 @@ async def bulk_upload_products(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     if not file.filename.endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files are allowed.")
@@ -565,7 +704,8 @@ async def bulk_upload_products(
             min_stock_alert = round(float(row.get("min_stock_alert", 5) or 5), 3)
             weight = float(row.get("weight", 0) or 0) or None
             hsn_code = (row.get("hsn_code") or "").strip() or None
-            gst_rate = float(row.get("gst_rate", 5.0) or 5.0)
+            raw_gst = (row.get("gst_rate") if row.get("gst_rate") is not None else "").strip()
+            gst_rate = float(raw_gst) if raw_gst != "" else 5.0
 
             category_id = (row.get("category_id") or "").strip()
             cat_id = int(category_id) if category_id.isdigit() else None

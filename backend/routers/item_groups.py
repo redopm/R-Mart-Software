@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_inventory_access
 
 router = APIRouter(prefix="/api/item-groups", tags=["Item Groups"])
 
@@ -13,6 +13,7 @@ def create_item_group(
     group: schemas.ItemGroupCreate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     shop_id = current_user.shop_id
     if group.category_id:
@@ -69,6 +70,7 @@ def update_item_group(
     group: schemas.ItemGroupCreate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     shop_id = current_user.shop_id
     db_group = (
@@ -92,6 +94,7 @@ def delete_item_group(
     group_id: int,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     db_group = (
         db.query(models.ItemGroup)

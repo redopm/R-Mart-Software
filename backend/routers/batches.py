@@ -4,11 +4,11 @@ from sqlalchemy.orm import Session, joinedload
 from typing import List
 import models, schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_inventory_access
 from utils.audit import log_activity
 
-router = APIRouter(prefix="/api/products/{product_id}/batches", tags=["Batches"])
-expiring_router = APIRouter(prefix="/api/batches", tags=["Batches"])
+router = APIRouter(prefix="/api/products/{product_id}/batches", tags=["Batches"], dependencies=[Depends(require_inventory_access)])
+expiring_router = APIRouter(prefix="/api/batches", tags=["Batches"], dependencies=[Depends(require_inventory_access)])
 
 
 @router.post("/", response_model=schemas.BatchResponse)

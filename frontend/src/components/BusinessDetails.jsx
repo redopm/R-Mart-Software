@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
     Settings,
     Store,
@@ -12,6 +13,7 @@ import {
     Scale,
     Printer,
     Bluetooth,
+    Database,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +23,16 @@ import { startYearlySubscriptionCheckout } from '../utils/razorpay';
 
 const BusinessDetails = () => {
     const { shopProfile, refreshShopProfile } = useAuth();
+    const [searchParams] = useSearchParams();
+    const [settingsTab, setSettingsTab] = useState(() => searchParams.get('tab') || 'store'); // 'store' | 'hardware' | 'subscription' | 'backup'
+    const [backingUp, setBackingUp] = useState(false);
+
+    useEffect(() => {
+        const t = searchParams.get('tab');
+        if (t && ['store', 'hardware', 'subscription', 'backup'].includes(t)) {
+            setSettingsTab(t);
+        }
+    }, [searchParams]);
     const {
         isSerialSupported,
         connected: scaleConnected,
@@ -198,16 +210,57 @@ const BusinessDetails = () => {
         }
     };
 
+    const handleDownloadBackup = async () => {
+        setBackingUp(true);
+        try {
+            const response = await api.get('/shop/backup', { responseType: 'blob' });
+            const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/json' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `chhotashop_backup_${new Date().toISOString().split('T')[0]}.json`);
+            document.body.appendChild(link);
+            link.click();
+            link.parentNode.removeChild(link);
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to download shop backup');
+        } finally {
+            setBackingUp(false);
+        }
+    };
+
     return (
         <div className="h-full flex flex-col bg-gray-50 p-6 overflow-y-auto">
-            <div className="mb-6">
-                <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Business Details & Subscription</h1>
-                <p className="text-sm text-gray-500 mt-1">Manage your store GST invoice header, UPI QR settings, plan, and CSV inventory</p>
+            <div className="mb-5">
+                <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Settings, Hardware &amp; Data Backup</h1>
+                <p className="text-sm text-gray-500 mt-1">Manage your store GST invoice header, UPI QR, Bluetooth printer, subscription &amp; 1-click backup</p>
+            </div>
+
+            {/* Zoho-Style Settings Navigation Tabs */}
+            <div className="flex flex-wrap gap-2 border-b border-gray-200 mb-6 shrink-0">
+                {[
+                    { id: 'store', label: 'Store & Tax Profile', icon: <Store size={15} /> },
+                    { id: 'hardware', label: 'Hardware (BT Printer & Scale)', icon: <Printer size={15} /> },
+                    { id: 'subscription', label: 'Subscription & Plan', icon: <Crown size={15} /> },
+                    { id: 'backup', label: 'Data Backup & Bulk CSV', icon: <Database size={15} /> },
+                ].map((t) => (
+                    <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSettingsTab(t.id)}
+                        className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-1.5 transition ${
+                            settingsTab === t.id
+                                ? 'border-orange-600 text-orange-600'
+                                : 'border-transparent text-gray-500 hover:text-gray-800'
+                        }`}
+                    >
+                        {t.icon} {t.label}
+                    </button>
+                ))}
             </div>
 
             <form onSubmit={handleSaveProfile} className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-6xl">
                 {/* Store Profile */}
-                <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
+                <div className={`bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4 ${settingsTab !== 'store' ? 'hidden' : ''}`}>
                     <div className="flex items-center justify-between mb-2">
                         <div className="flex items-center gap-3">
                             <div className="w-10 h-10 bg-orange-100 text-orange-600 rounded-lg flex items-center justify-center">
@@ -307,8 +360,8 @@ const BusinessDetails = () => {
                 </div>
 
                 {/* Right Column: UPI + Subscription */}
-                <div className="space-y-6">
-                    <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
+                <div className={`space-y-6 ${settingsTab === 'backup' ? 'hidden' : ''}`}>
+                    <div className={`bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4 ${settingsTab !== 'store' ? 'hidden' : ''}`}>
                         <div className="flex items-center gap-3">
                             <div className="w-10 h-10 bg-green-100 text-green-600 rounded-lg flex items-center justify-center">
                                 <CreditCard size={20} />
@@ -347,7 +400,7 @@ const BusinessDetails = () => {
                     </div>
 
                     {/* Subscription Card */}
-                    <div className="bg-white p-6 rounded-xl border border-orange-200 shadow-sm space-y-4">
+                    <div className={`bg-white p-6 rounded-xl border border-orange-200 shadow-sm space-y-4 ${settingsTab !== 'subscription' ? 'hidden' : ''}`}>
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 bg-amber-100 text-amber-600 rounded-lg flex items-center justify-center">
@@ -400,7 +453,7 @@ const BusinessDetails = () => {
                     </div>
 
                     {/* Hardware: Weighing Scale & Thermal Printer */}
-                    <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
+                    <div className={`bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4 ${settingsTab !== 'hardware' ? 'hidden' : ''}`}>
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 bg-emerald-100 text-emerald-700 rounded-lg flex items-center justify-center">
@@ -577,8 +630,34 @@ const BusinessDetails = () => {
                 </div>
             </form>
 
+            {/* 1-Click Full Shop Data Backup Card */}
+            {settingsTab === 'backup' && (
+                <div className="bg-white p-6 rounded-xl border border-emerald-200 shadow-sm max-w-6xl mb-6 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 bg-emerald-100 text-emerald-700 rounded-xl flex items-center justify-center">
+                            <Database size={22} />
+                        </div>
+                        <div>
+                            <h2 className="text-lg font-bold text-gray-800">1-Click Full Shop Data Backup (JSON)</h2>
+                            <p className="text-xs text-gray-500">
+                                Download a complete offline backup of your Products, Batches, Customers, Udhaar Ledger, Vendors, Purchases, Expenses &amp; Sales Invoices.
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        disabled={backingUp}
+                        onClick={handleDownloadBackup}
+                        className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-bold text-sm flex items-center gap-2 shadow"
+                    >
+                        <Download size={16} />
+                        {backingUp ? 'Exporting Backup...' : 'Download Full Shop Backup'}
+                    </button>
+                </div>
+            )}
+
             {/* Bulk Inventory Upload (Preserved 100%) */}
-            <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm max-w-6xl mt-6">
+            <div className={`bg-white p-6 rounded-xl border border-gray-200 shadow-sm max-w-6xl mt-2 ${settingsTab !== 'backup' ? 'hidden' : ''}`}>
                 <div className="flex items-center justify-between mb-6 border-b border-gray-100 pb-4">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center">

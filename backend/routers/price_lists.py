@@ -5,7 +5,7 @@ from typing import List
 import models
 import schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_inventory_access
 
 router = APIRouter(prefix="/api/price-lists", tags=["Price Lists"])
 
@@ -15,6 +15,7 @@ def create_price_tier(
     tier: schemas.PriceListCreate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     shop_id = current_user.shop_id
     product = (
@@ -125,6 +126,7 @@ def delete_price_tier(
     tier_id: int,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_inventory_access),
 ):
     tier = (
         db.query(models.PriceList)

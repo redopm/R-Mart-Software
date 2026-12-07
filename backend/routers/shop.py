@@ -1,10 +1,13 @@
+import datetime
+import json
 import os
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy.orm import Session, joinedload
 import models
 import schemas
 from database import get_db
 from auth import get_current_user, require_admin, is_shop_subscription_active
+from utils.audit import log_activity
 
 router = APIRouter(prefix="/api/shop", tags=["Shop Profile"])
 
@@ -80,3 +83,174 @@ def update_shop_profile(
     db.commit()
     db.refresh(shop)
     return _build_shop_profile_response(shop, current_user)
+
+
+@router.get("/onboarding-status")
+def get_onboarding_status(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    shop_id = current_user.shop_id
+    shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found")
+
+    prod_count = db.query(models.Product.id).filter(models.Product.shop_id == shop_id).count()
+    vendor_count = db.query(models.Vendor.id).filter(models.Vendor.shop_id == shop_id).count()
+    po_count = db.query(models.PurchaseOrder.id).filter(models.PurchaseOrder.shop_id == shop_id).count()
+    session_count = db.query(models.CashSession.id).filter(models.CashSession.shop_id == shop_id).count()
+    user_count = db.query(models.User.id).filter(models.User.shop_id == shop_id).count()
+    sale_count = db.query(models.Sale.id).filter(models.Sale.shop_id == shop_id).count()
+
+    steps = [
+        {
+            "id": "store_profile",
+            "title": "Complete Store Profile",
+            "description": "Add shop address & phone for thermal/A4 receipts",
+            "completed": bool((shop.phone or "").strip() or (shop.address or "").strip()),
+            "route": "/business",
+            "cta": "Edit Profile",
+        },
+        {
+            "id": "tax_setup",
+            "title": "Configure GSTIN & UPI QR",
+            "description": "Set GSTIN, default tax slab & merchant UPI ID",
+            "completed": bool((shop.gstin or "").strip() or (shop.upi_id or "").strip()),
+            "route": "/business",
+            "cta": "Configure Tax/UPI",
+        },
+        {
+            "id": "first_product",
+            "title": "Build Your Inventory",
+            "description": "Add or barcode-scan your first product item",
+            "completed": prod_count > 0,
+            "route": "/inventory?action=new-item",
+            "cta": "Add Item",
+        },
+        {
+            "id": "vendor_or_stock",
+            "title": "Add Supplier / Purchase Order",
+            "description": "Track wholesalers, bills & stock purchases",
+            "completed": (vendor_count > 0 or po_count > 0),
+            "route": "/vendors",
+            "cta": "Add Vendor",
+        },
+        {
+            "id": "staff_or_register",
+            "title": "Open Cash Register or Invite Staff",
+            "description": "Start a counter shift or add Cashier/Inventory staff",
+            "completed": (session_count > 0 or user_count > 1),
+            "route": "/sessions",
+            "cta": "Open Register",
+        },
+        {
+            "id": "first_sale",
+            "title": "Create Your First POS Bill",
+            "description": "Ring up your first retail or wholesale invoice",
+            "completed": sale_count > 0,
+            "route": "/",
+            "cta": "Open POS",
+        },
+    ]
+
+    completed_count = sum(1 for s in steps if s["completed"])
+    total_steps = len(steps)
+    progress_pct = round((completed_count / total_steps) * 100) if total_steps else 0
+
+    return {
+        "completed_count": completed_count,
+        "total_steps": total_steps,
+        "progress_pct": progress_pct,
+        "steps": steps,
+    }
+
+
+def _row_to_dict(obj, exclude=None):
+    skip = set(exclude or [])
+    out = {}
+    for col in obj.__table__.columns:
+        if col.name in skip:
+            continue
+        val = getattr(obj, col.name)
+        if hasattr(val, "value"):
+            val = val.value
+        elif isinstance(val, (datetime.datetime, datetime.date)):
+            val = val.isoformat()
+        out[col.name] = val
+    return out
+
+
+@router.get("/backup")
+def export_shop_backup(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Export a strictly tenant-scoped JSON backup of all shop business data."""
+    shop_id = current_user.shop_id
+    shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found")
+
+    categories = db.query(models.Category).filter(models.Category.shop_id == shop_id).all()
+    item_groups = db.query(models.ItemGroup).filter(models.ItemGroup.shop_id == shop_id).all()
+    products = db.query(models.Product).filter(models.Product.shop_id == shop_id).all()
+    batches = db.query(models.Batch).filter(models.Batch.shop_id == shop_id).all()
+    customers = db.query(models.Customer).filter(models.Customer.shop_id == shop_id).all()
+    customer_payments = db.query(models.CustomerPayment).filter(models.CustomerPayment.shop_id == shop_id).all()
+    vendors = db.query(models.Vendor).filter(models.Vendor.shop_id == shop_id).all()
+    sales = (
+        db.query(models.Sale)
+        .options(joinedload(models.Sale.items))
+        .filter(models.Sale.shop_id == shop_id)
+        .all()
+    )
+    expenses = db.query(models.Expense).filter(models.Expense.shop_id == shop_id).all()
+    purchase_orders = (
+        db.query(models.PurchaseOrder)
+        .options(joinedload(models.PurchaseOrder.items))
+        .filter(models.PurchaseOrder.shop_id == shop_id)
+        .all()
+    )
+    bills = (
+        db.query(models.Bill)
+        .options(joinedload(models.Bill.items))
+        .filter(models.Bill.shop_id == shop_id)
+        .all()
+    )
+    returns = (
+        db.query(models.Return)
+        .options(joinedload(models.Return.items))
+        .filter(models.Return.shop_id == shop_id)
+        .all()
+    )
+
+    backup_payload = {
+        "backup_version": "1.0",
+        "exported_at": datetime.datetime.utcnow().isoformat() + "Z",
+        "exported_by": current_user.username,
+        "shop": _row_to_dict(shop),
+        "categories": [_row_to_dict(x) for x in categories],
+        "item_groups": [_row_to_dict(x) for x in item_groups],
+        "products": [_row_to_dict(x) for x in products],
+        "batches": [_row_to_dict(x) for x in batches],
+        "customers": [_row_to_dict(x) for x in customers],
+        "customer_payments": [_row_to_dict(x) for x in customer_payments],
+        "vendors": [_row_to_dict(x) for x in vendors],
+        "sales": [{**_row_to_dict(s), "items": [_row_to_dict(i) for i in s.items]} for s in sales],
+        "expenses": [_row_to_dict(x) for x in expenses],
+        "purchase_orders": [{**_row_to_dict(po), "items": [_row_to_dict(i) for i in po.items]} for po in purchase_orders],
+        "bills": [{**_row_to_dict(b), "items": [_row_to_dict(i) for i in b.items]} for b in bills],
+        "returns": [{**_row_to_dict(r), "items": [_row_to_dict(i) for i in r.items]} for r in returns],
+    }
+
+    log_activity(db, current_user, "SHOP_BACKUP_EXPORTED", "Shop", shop_id, "Exported full JSON backup")
+    db.commit()
+
+    today_str = datetime.date.today().isoformat()
+    return Response(
+        content=json.dumps(backup_payload, indent=2),
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f"attachment; filename=chhotashop_backup_shop{shop_id}_{today_str}.json"
+        },
+    )

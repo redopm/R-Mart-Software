@@ -32,6 +32,7 @@ const CheckoutModal = ({ onClose }) => {
         { mode: 'UPI', amount: '' },
     ]);
     const [useStoreCredit, setUseStoreCredit] = useState(false);
+    const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
     const [isIgst, setIsIgst] = useState(false);
 
     const [customers, setCustomers] = useState([]);
@@ -74,12 +75,20 @@ const CheckoutModal = ({ onClose }) => {
         [customers, selectedCustomerId]
     );
 
+    const loyaltyDiscount = useMemo(() => {
+        if (!useLoyaltyPoints || !selectedCustomer) return 0;
+        const pts = Math.floor(Number(selectedCustomer.loyalty_points || 0));
+        return Math.max(0, Math.min(Math.floor(finalAmount), pts));
+    }, [useLoyaltyPoints, selectedCustomer, finalAmount]);
+
+    const afterLoyaltyAmount = Math.max(0, finalAmount - loyaltyDiscount);
+
     const storeCreditUsed = useMemo(() => {
         if (!useStoreCredit || !selectedCustomer) return 0;
-        return Math.min(finalAmount, Number(selectedCustomer.store_credit_balance || 0));
-    }, [useStoreCredit, selectedCustomer, finalAmount]);
+        return Math.min(afterLoyaltyAmount, Number(selectedCustomer.store_credit_balance || 0));
+    }, [useStoreCredit, selectedCustomer, afterLoyaltyAmount]);
 
-    const netDueAfterCredit = Math.max(0, finalAmount - storeCreditUsed);
+    const netDueAfterCredit = Math.max(0, afterLoyaltyAmount - storeCreditUsed);
     const changeToReturn =
         paymentMode === 'Cash' && Number(cashTendered || 0) > netDueAfterCredit
             ? Number(cashTendered) - netDueAfterCredit
@@ -181,6 +190,7 @@ const CheckoutModal = ({ onClose }) => {
                 payment_mode: paymentMode,
                 cash_tendered: paymentMode === 'Cash' && Number(cashTendered) > 0 ? Number(cashTendered) : null,
                 store_credit_used: storeCreditUsed,
+                loyalty_points_redeemed: loyaltyDiscount,
                 is_igst: isIgst,
                 split_payments:
                     paymentMode === 'Split'
@@ -213,11 +223,13 @@ const CheckoutModal = ({ onClose }) => {
                         sale_type: saleType,
                         discount: Number(discount || 0),
                         total_amount: cartTotal,
-                        final_amount: finalAmount,
+                        final_amount: afterLoyaltyAmount,
                         payment_mode: paymentMode,
                         cash_tendered: payload.cash_tendered,
                         change_returned: changeToReturn,
                         store_credit_used: storeCreditUsed,
+                        loyalty_points_redeemed: loyaltyDiscount,
+                        loyalty_discount: loyaltyDiscount,
                         is_igst: isIgst,
                         split_payments_json: payload.split_payments ? JSON.stringify(payload.split_payments) : null,
                         created_at: new Date().toISOString(),
@@ -368,6 +380,12 @@ const CheckoutModal = ({ onClose }) => {
                                 min="0"
                             />
                         </div>
+                        {loyaltyDiscount > 0 && (
+                            <div className="flex justify-between text-purple-700 text-sm font-bold">
+                                <span>Loyalty Redeemed ({loyaltyDiscount} pts)</span>
+                                <span>- ₹{loyaltyDiscount.toFixed(2)}</span>
+                            </div>
+                        )}
                         {storeCreditUsed > 0 && (
                             <div className="flex justify-between text-emerald-700 text-sm font-bold">
                                 <span>Store Credit Applied</span>
@@ -505,6 +523,7 @@ const CheckoutModal = ({ onClose }) => {
                                         setQuickCustPhone('');
                                         setQuickCustName('');
                                         setUseStoreCredit(false);
+                                        setUseLoyaltyPoints(false);
                                     }}
                                     className="text-xs font-bold text-orange-600 hover:underline"
                                 >
@@ -569,6 +588,20 @@ const CheckoutModal = ({ onClose }) => {
                                         Loyalty: {selectedCustomer.loyalty_points || 0} pts
                                     </span>
                                 </div>
+                                {Number(selectedCustomer.loyalty_points || 0) > 0 && (
+                                    <label className="flex items-center justify-between bg-purple-50 border border-purple-200 rounded-lg p-2.5 text-xs font-bold text-purple-800 cursor-pointer">
+                                        <span className="flex items-center gap-1.5">
+                                            <input
+                                                type="checkbox"
+                                                checked={useLoyaltyPoints}
+                                                onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
+                                                className="accent-purple-600"
+                                            />
+                                            Redeem Loyalty Points (1 pt = ₹1)
+                                        </span>
+                                        <span>Available: {selectedCustomer.loyalty_points} pts</span>
+                                    </label>
+                                )}
                                 {Number(selectedCustomer.store_credit_balance || 0) > 0 && (
                                     <label className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 text-xs font-bold text-emerald-800 cursor-pointer">
                                         <span className="flex items-center gap-1.5">

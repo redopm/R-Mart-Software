@@ -24,6 +24,7 @@ import Returns from './components/Returns';
 import Dashboard from './components/Dashboard';
 import Expenses from './components/Expenses';
 import StaffAndLogs from './components/StaffAndLogs';
+import CashSessions from './components/CashSessions';
 import { useCart } from './context/CartContext';
 import { useAuth } from './context/AuthContext';
 
@@ -218,6 +219,16 @@ function POSDashboard() {
     );
 }
 
+function RoleGuard({ allowed, children }) {
+    const { user } = useAuth();
+    const role = user?.role || 'cashier';
+    const defaultHome = role === 'inventory_manager' ? '/inventory' : '/';
+    if (!allowed.includes(role)) {
+        return <Navigate to={defaultHome} replace />;
+    }
+    return children;
+}
+
 function App() {
     const { user, loading } = useAuth();
 
@@ -237,24 +248,25 @@ function App() {
                     path="/"
                     element={user ? <Layout /> : <Navigate to="/login" replace />}
                 >
-                    <Route index element={<POSDashboard />} />
-                    <Route path="inventory" element={<Inventory />} />
-                    <Route path="purchases" element={<Purchases />} />
-                    <Route path="vendors" element={<Vendors />} />
-                    <Route path="bills" element={<Bills />} />
-                    <Route path="payments-made" element={<PaymentsMade />} />
-                    <Route path="vendor-credits" element={<VendorCredits />} />
-                    <Route path="price-lists" element={<PriceLists />} />
-                    <Route path="sales-orders" element={<SalesOrders />} />
-                    <Route path="picklists" element={<Picklists />} />
-                    <Route path="sales" element={<SalesHistory />} />
-                    <Route path="payments" element={<Payments />} />
-                    <Route path="reports" element={<Reports />} />
-                    <Route path="returns" element={<Returns />} />
-                    <Route path="expenses" element={<Expenses />} />
-                    <Route path="staff" element={<StaffAndLogs />} />
-                    <Route path="dashboard" element={<Dashboard />} />
-                    <Route path="business" element={<BusinessDetails />} />
+                    <Route index element={<RoleGuard allowed={['admin', 'cashier']}><POSDashboard /></RoleGuard>} />
+                    <Route path="inventory" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Inventory /></RoleGuard>} />
+                    <Route path="purchases" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Purchases /></RoleGuard>} />
+                    <Route path="vendors" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Vendors /></RoleGuard>} />
+                    <Route path="bills" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Bills /></RoleGuard>} />
+                    <Route path="payments-made" element={<RoleGuard allowed={['admin', 'inventory_manager']}><PaymentsMade /></RoleGuard>} />
+                    <Route path="vendor-credits" element={<RoleGuard allowed={['admin', 'inventory_manager']}><VendorCredits /></RoleGuard>} />
+                    <Route path="price-lists" element={<RoleGuard allowed={['admin', 'inventory_manager']}><PriceLists /></RoleGuard>} />
+                    <Route path="sales-orders" element={<RoleGuard allowed={['admin', 'inventory_manager']}><SalesOrders /></RoleGuard>} />
+                    <Route path="picklists" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Picklists /></RoleGuard>} />
+                    <Route path="sales" element={<RoleGuard allowed={['admin', 'cashier']}><SalesHistory /></RoleGuard>} />
+                    <Route path="sessions" element={<RoleGuard allowed={['admin', 'cashier']}><CashSessions /></RoleGuard>} />
+                    <Route path="payments" element={<RoleGuard allowed={['admin', 'cashier']}><Payments /></RoleGuard>} />
+                    <Route path="reports" element={<RoleGuard allowed={['admin']}><Reports /></RoleGuard>} />
+                    <Route path="returns" element={<RoleGuard allowed={['admin', 'cashier']}><Returns /></RoleGuard>} />
+                    <Route path="expenses" element={<RoleGuard allowed={['admin']}><Expenses /></RoleGuard>} />
+                    <Route path="staff" element={<RoleGuard allowed={['admin']}><StaffAndLogs /></RoleGuard>} />
+                    <Route path="dashboard" element={<RoleGuard allowed={['admin']}><Dashboard /></RoleGuard>} />
+                    <Route path="business" element={<RoleGuard allowed={['admin']}><BusinessDetails /></RoleGuard>} />
                 </Route>
             </Routes>
         </BrowserRouter>

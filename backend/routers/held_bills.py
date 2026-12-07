@@ -5,9 +5,9 @@ from typing import List
 import models
 import schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_pos_access
 
-router = APIRouter(prefix="/api/held-bills", tags=["Hold & Recall Bills"])
+router = APIRouter(prefix="/api/held-bills", tags=["Hold & Recall Bills"], dependencies=[Depends(require_pos_access)])
 
 
 @router.post("/", response_model=schemas.HeldBillResponse)

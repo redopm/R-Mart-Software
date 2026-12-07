@@ -139,6 +139,22 @@ def require_admin(current_user: models.User = Depends(get_current_user)):
     return current_user
 
 
+def require_roles(*allowed_roles: models.UserRole):
+    def _checker(current_user: models.User = Depends(get_current_user)):
+        if current_user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to access this module.",
+            )
+        return current_user
+
+    return _checker
+
+
+require_inventory_access = require_roles(models.UserRole.ADMIN, models.UserRole.INVENTORY_MANAGER)
+require_pos_access = require_roles(models.UserRole.ADMIN, models.UserRole.CASHIER)
+
+
 def is_shop_subscription_active(shop: models.Shop) -> tuple[bool, int, str]:
     """Return (is_active, days_remaining, effective_status) for a Shop."""
     if not shop:

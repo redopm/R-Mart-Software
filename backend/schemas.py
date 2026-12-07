@@ -521,6 +521,7 @@ class ProductBase(BaseModel):
     images_json: Optional[str] = None
 
     is_composite: bool = False
+    is_active: bool = True
 
 
 class ProductCreate(ProductBase):
@@ -539,6 +540,10 @@ class ProductResponse(ProductBase):
 
 class StockUpdate(BaseModel):
     quantity: float
+
+
+class ProductArchiveRequest(BaseModel):
+    is_active: Optional[bool] = None
 
 
 # --- Sale Schemas ---
@@ -594,6 +599,7 @@ class SaleCreate(SaleBase):
     split_payments: Optional[List[SplitPaymentLeg]] = None
     cash_tendered: Optional[float] = None
     store_credit_used: float = 0.0
+    loyalty_points_redeemed: int = 0
     is_igst: bool = False
 
 
@@ -606,6 +612,8 @@ class SaleResponse(SaleBase):
     cash_tendered: Optional[float] = None
     change_returned: float = 0.0
     store_credit_used: float = 0.0
+    loyalty_points_redeemed: int = 0
+    loyalty_discount: float = 0.0
     is_igst: bool = False
     created_at: datetime
     items: List[SaleItemResponse] = []

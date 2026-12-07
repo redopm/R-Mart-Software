@@ -5,10 +5,10 @@ import json
 import uuid
 import models, schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_pos_access
 from utils.audit import log_activity
 
-router = APIRouter(prefix="/api/sales", tags=["Sales"])
+router = APIRouter(prefix="/api/sales", tags=["Sales"], dependencies=[Depends(require_pos_access)])
 
 
 def generate_invoice_no(prefix: str = "INV"):
@@ -244,9 +244,26 @@ def create_sale(
         line_total = price_to_use * item.quantity
         total_amount += line_total
 
-    # 4. Finalize Sale Amounts & Store Credit
+    # 4. Finalize Sale Amounts, Loyalty Redeem & Store Credit
     db_sale.total_amount = round(total_amount, 2)
-    db_sale.final_amount = round(max(0.0, total_amount - sale.discount), 2)
+    base_final = round(max(0.0, total_amount - sale.discount), 2)
+
+    if sale.loyalty_points_redeemed and sale.loyalty_points_redeemed > 0:
+        if not customer:
+            raise HTTPException(status_code=400, detail="Customer is required to redeem Loyalty Points!")
+        avail_pts = int(customer.loyalty_points or 0)
+        if int(sale.loyalty_points_redeemed) > avail_pts:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Requested {sale.loyalty_points_redeemed} loyalty points exceeds balance ({avail_pts})!",
+            )
+        redeemable_pts = min(int(sale.loyalty_points_redeemed), int(base_final))
+        customer.loyalty_points = max(0, avail_pts - redeemable_pts)
+        db_sale.loyalty_points_redeemed = redeemable_pts
+        db_sale.loyalty_discount = float(redeemable_pts)
+        db_sale.final_amount = round(max(0.0, base_final - float(redeemable_pts)), 2)
+    else:
+        db_sale.final_amount = base_final
 
     applied_credit = 0.0
     if sale.store_credit_used > 0 and customer:

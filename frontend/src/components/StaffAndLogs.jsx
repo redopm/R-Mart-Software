@@ -52,8 +52,8 @@ const StaffAndLogs = () => {
         }
     };
 
-    const toggleRole = async (member) => {
-        const nextRole = member.role === 'admin' ? 'cashier' : 'admin';
+    const changeRole = async (member, nextRole) => {
+        if (member.role === nextRole) return;
         try {
             await api.patch(`/staff/${member.id}`, { role: nextRole });
             fetchData();
@@ -77,7 +77,7 @@ const StaffAndLogs = () => {
             <div className="flex flex-wrap justify-between items-end gap-4 mb-5 shrink-0">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Staff RBAC &amp; Audit Log</h1>
-                    <p className="text-sm text-gray-500 mt-1">Manage counter cashiers, permissions &amp; track every bill/stock action</p>
+                    <p className="text-sm text-gray-500 mt-1">Manage Counter Cashiers, Inventory Managers &amp; track every bill/stock action</p>
                 </div>
                 <div className="flex items-center gap-2">
                     <button
@@ -114,7 +114,8 @@ const StaffAndLogs = () => {
             {tab === 'staff' ? (
                 <div className="flex-1 bg-white border border-gray-200 rounded-xl overflow-auto shadow-sm">
                     <div className="p-3.5 bg-amber-50 border-b border-amber-100 text-xs text-amber-800 font-medium">
-                        <strong>How Cashiers Login:</strong> Add the cashier&apos;s email here first. When they sign up/sign in via Firebase with that exact email, they automatically join your shop with Cashier permissions (POS Billing, Customers, History — without Profit Reports or Business Settings).
+                        <strong>How Staff Accounts Work (1 Shop, Multiple Logins):</strong> Add staff email here first. When they sign in/sign up with that exact email, they join your shop automatically:
+                        <span className="ml-1"><b>Cashier</b> = POS Billing &amp; Khata only (Cost Price hidden); <b>Inventory Manager</b> = Stock, Barcode Intake &amp; Purchases only (No Cash Counter/Profit); <b>Admin</b> = Full Access.</span>
                     </div>
                     {loading ? (
                         <div className="p-8 text-center text-gray-400">Loading staff...</div>
@@ -139,10 +140,12 @@ const StaffAndLogs = () => {
                                                 className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase ${
                                                     m.role === 'admin'
                                                         ? 'bg-purple-100 text-purple-800'
+                                                        : m.role === 'inventory_manager'
+                                                        ? 'bg-emerald-100 text-emerald-800'
                                                         : 'bg-blue-100 text-blue-800'
                                                 }`}
                                             >
-                                                {m.role}
+                                                {m.role === 'inventory_manager' ? 'Inventory Manager' : m.role}
                                             </span>
                                         </td>
                                         <td className="p-3.5">
@@ -157,13 +160,16 @@ const StaffAndLogs = () => {
                                             )}
                                         </td>
                                         <td className="p-3.5 text-right space-x-2">
-                                            <button
-                                                onClick={() => toggleRole(m)}
-                                                className="px-3 py-1 bg-gray-100 hover:bg-gray-200 rounded-lg text-xs font-bold text-gray-700"
+                                            <select
+                                                value={m.role}
+                                                onChange={(e) => changeRole(m, e.target.value)}
+                                                className="px-2.5 py-1 bg-gray-100 hover:bg-gray-200 border border-gray-200 rounded-lg text-xs font-bold text-gray-700"
+                                                title="Change staff role"
                                             >
-                                                <Shield size={12} className="inline mr-1" />
-                                                Switch to {m.role === 'admin' ? 'Cashier' : 'Admin'}
-                                            </button>
+                                                <option value="cashier">Cashier (POS Only)</option>
+                                                <option value="inventory_manager">Inventory Manager</option>
+                                                <option value="admin">Admin (Owner)</option>
+                                            </select>
                                             <button
                                                 onClick={() => toggleActive(m)}
                                                 className={`px-3 py-1 rounded-lg text-xs font-bold ${
@@ -265,6 +271,7 @@ const StaffAndLogs = () => {
                                     className="w-full mt-1 p-2.5 border rounded-lg text-sm"
                                 >
                                     <option value="cashier">Cashier (POS Billing &amp; Khata Only)</option>
+                                    <option value="inventory_manager">Inventory Manager (Stock &amp; Purchases Only)</option>
                                     <option value="admin">Admin (Full Access)</option>
                                 </select>
                             </div>

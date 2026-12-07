@@ -23,6 +23,12 @@ import {
     Download,
     Wallet,
     Shield,
+    Plus,
+    Vault,
+    Camera,
+    Wrench,
+    CalendarClock,
+    Database,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../firebase';
@@ -42,6 +48,7 @@ const Layout = () => {
         'Sales & Wholesale': isSalesWholesaleActive,
     });
     const [installPrompt, setInstallPrompt] = useState(null);
+    const [quickOpen, setQuickOpen] = useState(false);
 
     // Auto-sync offline sales whenever connection is online
     useEffect(() => {
@@ -85,41 +92,114 @@ const Layout = () => {
         }
     };
 
-    const isAdmin = (user?.role || 'admin') === 'admin';
+    const role = user?.role || 'cashier';
+    const isAdmin = role === 'admin';
+    const canPos = role === 'admin' || role === 'cashier';
+    const canInventory = role === 'admin' || role === 'inventory_manager';
+
+    const roleLabel =
+        role === 'admin'
+            ? 'Owner / Admin'
+            : role === 'inventory_manager'
+            ? 'Inventory Manager'
+            : 'Cashier';
 
     const navItems = [
-        { path: '/', label: 'POS Billing', icon: <Store size={20} /> },
-        { path: '/inventory', label: 'Inventory', icon: <Package size={20} /> },
-        {
-            label: 'Purchases',
-            icon: <ShoppingCart size={20} />,
-            children: [
-                { path: '/vendors', label: 'Vendors', icon: <Building size={16} /> },
-                { path: '/purchases', label: 'Purchase Orders', icon: <FileText size={16} /> },
-                { path: '/bills', label: 'Bills', icon: <ReceiptText size={16} /> },
-                { path: '/payments-made', label: 'Payments Made', icon: <CreditCard size={16} /> },
-                { path: '/vendor-credits', label: 'Vendor Credits', icon: <RefreshCw size={16} /> },
-            ],
-        },
-        {
-            label: 'Sales & Wholesale',
-            icon: <ShoppingBag size={20} />,
-            children: [
-                { path: '/sales-orders', label: 'Sales Orders', icon: <FileText size={16} /> },
-                { path: '/picklists', label: 'Picklists', icon: <ClipboardList size={16} /> },
-                { path: '/price-lists', label: 'Price Lists', icon: <Tags size={16} /> },
-            ],
-        },
-        { path: '/sales', label: 'Sales History', icon: <ReceiptText size={20} /> },
-        { path: '/returns', label: 'Returns & Refunds', icon: <RotateCcw size={20} /> },
-        { path: '/payments', label: 'Payments & Udhaar', icon: <Banknote size={20} /> },
+        ...(isAdmin ? [{ path: '/dashboard', label: 'Home & Checklist', icon: <LayoutDashboard size={20} /> }] : []),
+        ...(canPos ? [{ path: '/', label: 'POS Billing', icon: <Store size={20} /> }] : []),
+        ...(canPos ? [{ path: '/sessions', label: 'Cash Register', icon: <Vault size={20} /> }] : []),
+        ...(canInventory
+            ? [
+                  { path: '/inventory', label: 'Inventory', icon: <Package size={20} /> },
+                  {
+                      label: 'Purchases',
+                      icon: <ShoppingCart size={20} />,
+                      children: [
+                          { path: '/vendors', label: 'Vendors', icon: <Building size={16} /> },
+                          { path: '/purchases', label: 'Purchase Orders', icon: <FileText size={16} /> },
+                          { path: '/bills', label: 'Bills', icon: <ReceiptText size={16} /> },
+                          { path: '/payments-made', label: 'Payments Made', icon: <CreditCard size={16} /> },
+                          { path: '/vendor-credits', label: 'Vendor Credits', icon: <RefreshCw size={16} /> },
+                      ],
+                  },
+                  {
+                      label: 'Sales & Wholesale',
+                      icon: <ShoppingBag size={20} />,
+                      children: [
+                          { path: '/sales-orders', label: 'Sales Orders', icon: <FileText size={16} /> },
+                          { path: '/picklists', label: 'Picklists', icon: <ClipboardList size={16} /> },
+                          { path: '/price-lists', label: 'Price Lists', icon: <Tags size={16} /> },
+                      ],
+                  },
+              ]
+            : []),
+        ...(canPos
+            ? [
+                  { path: '/sales', label: 'Sales History', icon: <ReceiptText size={20} /> },
+                  { path: '/returns', label: 'Returns & Refunds', icon: <RotateCcw size={20} /> },
+                  { path: '/payments', label: 'Payments & Udhaar', icon: <Banknote size={20} /> },
+              ]
+            : []),
         ...(isAdmin
             ? [
                   { path: '/expenses', label: 'Expenses & Kharcha', icon: <Wallet size={20} /> },
-                  { path: '/reports', label: 'Reports & Analytics', icon: <PieChart size={20} /> },
-                  { path: '/dashboard', label: 'Dashboard', icon: <LayoutDashboard size={20} /> },
+                  { path: '/reports', label: 'All Reports & GST', icon: <PieChart size={20} /> },
                   { path: '/staff', label: 'Staff & Audit Log', icon: <Shield size={20} /> },
-                  { path: '/business', label: 'Business Details', icon: <Settings size={20} /> },
+                  { path: '/business', label: 'Settings & Backup', icon: <Settings size={20} /> },
+              ]
+            : []),
+    ];
+
+    const quickGroups = [
+        ...(canInventory
+            ? [
+                  {
+                      title: 'Inventory',
+                      items: [
+                          { label: '+ New Item', to: '/inventory?action=new-item', icon: <Package size={14} /> },
+                          { label: '+ Scan Stock', to: '/inventory?action=scan', icon: <Camera size={14} /> },
+                          { label: '+ Add Batch', to: '/inventory?action=new-batch', icon: <CalendarClock size={14} /> },
+                          { label: '+ Adjustment', to: '/inventory?action=new-adjustment', icon: <Wrench size={14} /> },
+                      ],
+                  },
+              ]
+            : []),
+        ...(canPos
+            ? [
+                  {
+                      title: 'Sales & Cash',
+                      items: [
+                          { label: '+ New POS Bill', to: '/', icon: <Store size={14} /> },
+                          { label: '+ Cash Shift', to: '/sessions', icon: <Vault size={14} /> },
+                          { label: '+ Return Bill', to: '/returns', icon: <RotateCcw size={14} /> },
+                          { label: '+ Collect Udhaar', to: '/payments', icon: <Banknote size={14} /> },
+                      ],
+                  },
+              ]
+            : []),
+        ...(canInventory
+            ? [
+                  {
+                      title: 'Purchases',
+                      items: [
+                          { label: '+ New Vendor', to: '/vendors', icon: <Building size={14} /> },
+                          { label: '+ Purchase Order', to: '/purchases', icon: <FileText size={14} /> },
+                          { label: '+ Vendor Bill', to: '/bills', icon: <ReceiptText size={14} /> },
+                          { label: '+ Vendor Credit', to: '/vendor-credits', icon: <RefreshCw size={14} /> },
+                      ],
+                  },
+              ]
+            : []),
+        ...(isAdmin
+            ? [
+                  {
+                      title: 'Admin',
+                      items: [
+                          { label: '+ Record Expense', to: '/expenses', icon: <Wallet size={14} /> },
+                          { label: '+ Add Staff', to: '/staff', icon: <Shield size={14} /> },
+                          { label: 'Export Backup', to: '/business?tab=backup', icon: <Database size={14} /> },
+                      ],
+                  },
               ]
             : []),
     ];
@@ -128,19 +208,65 @@ const Layout = () => {
         <div className="flex h-screen bg-gray-50 overflow-hidden text-gray-800">
             {/* Sidebar */}
             <aside className="w-64 bg-white border-r border-gray-200 shadow-sm flex flex-col shrink-0 print:hidden">
-                {/* Branding */}
-                <div className="p-5 border-b border-orange-100 bg-orange-50/50">
-                    <h1 className="text-2xl font-black text-orange-600 tracking-tight">ChhotaShop.</h1>
-                    <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mt-0.5 truncate">
-                        {shopProfile?.name || 'ERP Dashboard'}
-                    </p>
+                {/* Branding + Global Quick Create (+) */}
+                <div className="p-4 border-b border-orange-100 bg-orange-50/50 relative flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                        <h1 className="text-2xl font-black text-orange-600 tracking-tight leading-none">ChhotaShop.</h1>
+                        <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mt-1 truncate">
+                            {shopProfile?.name || 'ERP Dashboard'}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setQuickOpen((o) => !o)}
+                        className="w-9 h-9 rounded-xl bg-orange-600 hover:bg-orange-700 text-white flex items-center justify-center shadow-md shadow-orange-500/20 shrink-0 transition"
+                        title="Quick Create (+)"
+                    >
+                        <Plus size={20} />
+                    </button>
+
+                    {quickOpen && (
+                        <>
+                            <div className="fixed inset-0 z-40" onClick={() => setQuickOpen(false)} />
+                            <div className="absolute left-4 top-16 w-72 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 p-3 space-y-3 max-h-[80vh] overflow-y-auto">
+                                <div className="text-[10px] font-black uppercase tracking-widest text-gray-400 px-1">
+                                    Quick Create
+                                </div>
+                                {quickGroups.map((grp) => (
+                                    <div key={grp.title}>
+                                        <p className="text-[11px] font-bold text-gray-500 uppercase px-1 mb-1">
+                                            {grp.title}
+                                        </p>
+                                        <div className="grid grid-cols-2 gap-1">
+                                            {grp.items.map((qi) => (
+                                                <button
+                                                    key={qi.label}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setQuickOpen(false);
+                                                        navigate(qi.to);
+                                                    }}
+                                                    className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-gray-700 hover:bg-orange-50 hover:text-orange-700 text-left transition"
+                                                >
+                                                    <span className="text-orange-500 shrink-0">{qi.icon}</span>
+                                                    <span className="truncate">{qi.label}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </>
+                    )}
                 </div>
 
                 {/* Trial / Subscription Banner */}
                 {subscription && subscription.effective_status !== 'active' && (
                     <div
-                        onClick={() => navigate('/business')}
-                        className={`mx-3 mt-3 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
+                        onClick={() => isAdmin && navigate('/business')}
+                        className={`mx-3 mt-3 p-2.5 rounded-xl border text-xs transition ${
+                            isAdmin ? 'cursor-pointer ' : ''
+                        }${
                             subscription.effective_status === 'expired'
                                 ? 'bg-red-50 border-red-200 text-red-700'
                                 : 'bg-amber-50 border-amber-200 text-amber-800'
@@ -153,7 +279,7 @@ const Layout = () => {
                                     ? 'Plan Expired'
                                     : `Trial: ${subscription.days_remaining}d left`}
                             </span>
-                            <span className="underline">Upgrade</span>
+                            {isAdmin && <span className="underline">Upgrade</span>}
                         </div>
                     </div>
                 )}
@@ -246,9 +372,9 @@ const Layout = () => {
                         </div>
                         <div className="flex flex-col min-w-0">
                             <span className="text-sm font-bold text-gray-800 lowercase truncate">
-                                {user?.username || 'Admin'}
+                                {user?.username || 'Staff'}
                             </span>
-                            <span className="text-xs text-gray-500 capitalize">{user?.role || 'admin'}</span>
+                            <span className="text-xs text-gray-500">{roleLabel}</span>
                         </div>
                     </div>
                     <button

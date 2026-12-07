@@ -47,13 +47,16 @@ def run_migrations(engine):
             if "shop_id" not in cols:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN shop_id INTEGER"))
 
-        # 2. Add GST/HSN columns to products if missing
+        # 2. Add GST/HSN & archive columns to products if missing
         if "products" in existing_tables:
             prod_cols = {c["name"] for c in inspector.get_columns("products")}
             if "hsn_code" not in prod_cols:
                 conn.execute(text("ALTER TABLE products ADD COLUMN hsn_code VARCHAR"))
             if "gst_rate" not in prod_cols:
                 conn.execute(text("ALTER TABLE products ADD COLUMN gst_rate FLOAT DEFAULT 5.0"))
+            if "is_active" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN is_active BOOLEAN DEFAULT 1"))
+            conn.execute(text("UPDATE products SET is_active = 1 WHERE is_active IS NULL"))
 
         # 3. Add Sprint 1-3 columns on users, customers, sales if missing
         if "users" in existing_tables:
@@ -80,6 +83,10 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE sales ADD COLUMN change_returned FLOAT DEFAULT 0.0"))
             if "store_credit_used" not in s_cols:
                 conn.execute(text("ALTER TABLE sales ADD COLUMN store_credit_used FLOAT DEFAULT 0.0"))
+            if "loyalty_points_redeemed" not in s_cols:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN loyalty_points_redeemed INTEGER DEFAULT 0"))
+            if "loyalty_discount" not in s_cols:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN loyalty_discount FLOAT DEFAULT 0.0"))
             if "is_igst" not in s_cols:
                 conn.execute(text("ALTER TABLE sales ADD COLUMN is_igst BOOLEAN DEFAULT 0"))
 

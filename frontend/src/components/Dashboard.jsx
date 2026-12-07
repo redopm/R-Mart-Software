@@ -1,14 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { TrendingUp, DollarSign, ShoppingCart, Users, Package, AlertTriangle, RefreshCw, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import { TrendingUp, DollarSign, ShoppingCart, Users, Package, AlertTriangle, RefreshCw, ArrowUpRight, ArrowDownRight, CheckCircle2, Circle, Sparkles, ChevronRight } from 'lucide-react';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 
 const Dashboard = () => {
     const navigate = useNavigate();
+    const { user, shopProfile } = useAuth();
     const [stats, setStats] = useState(null);
     const [recentSales, setRecentSales] = useState([]);
     const [lowStock, setLowStock] = useState([]);
     const [cashSession, setCashSession] = useState(null);
+    const [onboarding, setOnboarding] = useState(null);
+    const [hideChecklist, setHideChecklist] = useState(() => localStorage.getItem('chhotashop_hide_checklist') === '1');
     const [loading, setLoading] = useState(true);
     const [sessionModal, setSessionModal] = useState(false);
     const [closeModal, setCloseModal] = useState(false);
@@ -49,11 +53,16 @@ const Dashboard = () => {
             setRecentSales(sales.slice(0, 8));
             setLowStock(products.filter(p => p.stock_qty <= p.min_stock_alert).slice(0, 10));
 
-            // Check active cash session
+            // Check active cash session & onboarding status
             try {
                 const sessionRes = await api.get('/cash-sessions/active');
                 setCashSession(sessionRes.data);
             } catch { setCashSession(null); }
+
+            try {
+                const obRes = await api.get('/shop/onboarding-status');
+                setOnboarding(obRes.data);
+            } catch { setOnboarding(null); }
 
         } catch (err) { console.error(err); }
         finally { setLoading(false); }
@@ -80,10 +89,93 @@ const Dashboard = () => {
 
     useEffect(() => { fetchDashboard(); }, []);
 
+    const toggleChecklist = (hidden) => {
+        setHideChecklist(hidden);
+        localStorage.setItem('chhotashop_hide_checklist', hidden ? '1' : '0');
+    };
+
     if (loading) return <div className="h-full flex items-center justify-center text-gray-400">Loading Dashboard...</div>;
 
     return (
         <div className="h-full overflow-y-auto bg-gray-50 p-6">
+            {/* Getting Started Onboarding Checklist */}
+            {onboarding && (
+                hideChecklist ? (
+                    <div className="mb-4 flex justify-end">
+                        <button
+                            onClick={() => toggleChecklist(false)}
+                            className="px-3 py-1.5 bg-white border border-orange-200 text-orange-700 rounded-lg text-xs font-bold shadow-sm hover:bg-orange-50 flex items-center gap-1.5"
+                        >
+                            <Sparkles size={14} /> Show Setup Checklist ({onboarding.completed_count}/{onboarding.total_steps})
+                        </button>
+                    </div>
+                ) : (
+                    <div className="bg-white border border-orange-200 rounded-2xl p-5 mb-6 shadow-sm">
+                        <div className="flex flex-wrap justify-between items-start gap-3 mb-4">
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <Sparkles size={18} className="text-orange-600" />
+                                    <h2 className="text-lg font-bold text-gray-900">
+                                        Welcome, {shopProfile?.name || user?.username || 'Owner'}!
+                                    </h2>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-bold">
+                                        {onboarding.completed_count}/{onboarding.total_steps} Steps Completed
+                                    </span>
+                                </div>
+                                <p className="text-xs text-gray-500 mt-1">
+                                    Follow this quick setup checklist to get your store running cleanly in minutes
+                                </p>
+                            </div>
+                            <button
+                                onClick={() => toggleChecklist(true)}
+                                className="text-xs font-bold text-gray-400 hover:text-gray-700"
+                            >
+                                Minimize Checklist
+                            </button>
+                        </div>
+
+                        <div className="w-full h-2 bg-orange-100 rounded-full overflow-hidden mb-4">
+                            <div
+                                style={{ width: `${onboarding.progress_pct}%` }}
+                                className="h-full bg-gradient-to-r from-orange-500 to-emerald-500 transition-all duration-300"
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {(onboarding.steps || []).map((step) => (
+                                <button
+                                    key={step.id}
+                                    type="button"
+                                    onClick={() => navigate(step.route)}
+                                    className={`text-left p-3.5 rounded-xl border transition flex items-start gap-3 ${
+                                        step.completed
+                                            ? 'bg-emerald-50/50 border-emerald-200 hover:bg-emerald-50'
+                                            : 'bg-gray-50/60 border-gray-200 hover:border-orange-300 hover:bg-orange-50/40'
+                                    }`}
+                                >
+                                    {step.completed ? (
+                                        <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                                    ) : (
+                                        <Circle size={18} className="text-orange-400 shrink-0 mt-0.5" />
+                                    )}
+                                    <div className="flex-1 min-w-0">
+                                        <p className={`text-xs font-bold ${step.completed ? 'text-emerald-900 line-through' : 'text-gray-800'}`}>
+                                            {step.title}
+                                        </p>
+                                        <p className="text-[11px] text-gray-500 mt-0.5 leading-snug">{step.description}</p>
+                                        {!step.completed && (
+                                            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-orange-600 mt-1.5">
+                                                {step.cta} <ChevronRight size={12} />
+                                            </span>
+                                        )}
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )
+            )}
+
             {/* Header */}
             <div className="flex justify-between items-center mb-6">
                 <div>

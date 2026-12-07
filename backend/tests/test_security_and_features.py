@@ -645,6 +645,411 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
                 self.assertFalse(miss.json()["found"])
                 self.assertEqual(miss.json()["source"], "none")
 
+    def test_07_autofill_v2_and_mixed_per_item_gst(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr = self._auth_header("uGst1", "gstshop@test.com")
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr).status_code, 200)
+
+            # Create "Snacks" category in shop to verify fuzzy/keyword category auto-match
+            cat_res = self.client.post("/api/categories/", headers=hdr, json={"name": "Snacks"})
+            self.assertEqual(cat_res.status_code, 200)
+            snacks_cat_id = cat_res.json()["id"]
+
+            # 1. Mock OpenFoodFacts for Lay's Classics Salted 20rs -> HSN 2106, GST 12%, PepsiCo India, SKU LAY-1837, MRP 20
+            lays_mock = MagicMock()
+            lays_mock.status_code = 200
+            lays_mock.json.return_value = {
+                "status": 1,
+                "product": {
+                    "product_name": "Lays Classics Salted 20rs",
+                    "brands": "Lay's",
+                    "quantity": "50g",
+                },
+            }
+            with patch("routers.products.requests.get", return_value=lays_mock):
+                r_lays = self.client.get("/api/products/lookup-barcode/8901491101837", headers=hdr)
+                self.assertEqual(r_lays.status_code, 200)
+                s_lays = r_lays.json()["suggestion"]
+                self.assertEqual(s_lays["hsn_code"], "2106")
+                self.assertEqual(s_lays["gst_rate"], 12.0)
+                self.assertEqual(s_lays["manufacturer"], "PepsiCo India")
+                self.assertEqual(s_lays["sku"], "LAY-1837")
+                self.assertEqual(s_lays["mrp"], 20.0)
+                self.assertEqual(s_lays["matched_category_id"], snacks_cat_id)
+                self.assertTrue(s_lays["gst_inferred"])
+
+            # 2. Mock OpenFoodFacts for Coca-Cola -> HSN 2202, GST 28%, Coca-Cola India
+            coke_mock = MagicMock()
+            coke_mock.status_code = 200
+            coke_mock.json.return_value = {
+                "status": 1,
+                "product": {"product_name": "Coca Cola 750ml", "brands": "Coca-Cola", "quantity": "750 ml"},
+            }
+            with patch("routers.products.requests.get", return_value=coke_mock):
+                r_coke = self.client.get("/api/products/lookup-barcode/8901764012273", headers=hdr)
+                s_coke = r_coke.json()["suggestion"]
+                self.assertEqual(s_coke["hsn_code"], "2202")
+                self.assertEqual(s_coke["gst_rate"], 28.0)
+                self.assertEqual(s_coke["manufacturer"], "Coca-Cola India")
+
+            # 3. Mock OpenFoodFacts for Tata Salt 1kg -> HSN 2501, GST 0%, Tata Consumer Products
+            salt_mock = MagicMock()
+            salt_mock.status_code = 200
+            salt_mock.json.return_value = {
+                "status": 1,
+                "product": {"product_name": "Tata Salt 1kg", "brands": "Tata", "quantity": "1 kg"},
+            }
+            with patch("routers.products.requests.get", return_value=salt_mock):
+                r_salt = self.client.get("/api/products/lookup-barcode/8904043901015", headers=hdr)
+                s_salt = r_salt.json()["suggestion"]
+                self.assertEqual(s_salt["hsn_code"], "2501")
+                self.assertEqual(s_salt["gst_rate"], 0.0)
+                self.assertEqual(s_salt["manufacturer"], "Tata Consumer Products")
+
+            # 4. Mixed Per-Item GST Invoice (0% + 5% decimal 0.5kg + 12% + 28%)
+            p_salt = self.client.post(
+                "/api/products/",
+                headers=hdr,
+                json={"name": "Tata Salt", "hsn_code": "2501", "gst_rate": 0.0, "retail_price": 20.0, "stock_qty": 20},
+            ).json()
+            p_atta = self.client.post(
+                "/api/products/",
+                headers=hdr,
+                json={"name": "Loose Chakki Atta", "unit": "kg", "hsn_code": "1101", "gst_rate": 5.0, "retail_price": 105.0, "stock_qty": 20.0},
+            ).json()
+            p_lays = self.client.post(
+                "/api/products/",
+                headers=hdr,
+                json={"name": "Lay's Salted", "hsn_code": "2106", "gst_rate": 12.0, "retail_price": 20.0, "stock_qty": 30},
+            ).json()
+            p_cola = self.client.post(
+                "/api/products/",
+                headers=hdr,
+                json={"name": "Coca-Cola 750ml", "hsn_code": "2202", "gst_rate": 28.0, "retail_price": 40.0, "stock_qty": 20},
+            ).json()
+
+            mixed_sale = self.client.post(
+                "/api/sales/",
+                headers=hdr,
+                json={
+                    "sale_type": "retail",
+                    "payment_mode": "Cash",
+                    "items": [
+                        {"product_id": p_salt["id"], "quantity": 1},      # 20.00 @ 0% -> tax 0
+                        {"product_id": p_atta["id"], "quantity": 0.5},    # 52.50 @ 5% -> taxable 50, cgst 1.25, sgst 1.25
+                        {"product_id": p_lays["id"], "quantity": 2},      # 40.00 @ 12% -> taxable 35.71, tax 4.29 (2.14 each)
+                        {"product_id": p_cola["id"], "quantity": 1},      # 40.00 @ 28% -> taxable 31.25, tax 8.75 (4.38 each)
+                    ],
+                },
+            )
+            self.assertEqual(mixed_sale.status_code, 200)
+            self.assertEqual(mixed_sale.json()["final_amount"], 152.5)
+
+            gst_summary = self.client.get("/api/reports/gst-summary", headers=hdr).json()
+            by_hsn = {r["hsn_code"]: r for r in gst_summary["rows"]}
+            self.assertEqual(len(by_hsn), 4)
+            self.assertEqual(by_hsn["2501"]["cgst"], 0.0)
+            self.assertEqual(by_hsn["2501"]["taxable_value"], 20.0)
+            self.assertEqual(by_hsn["1101"]["qty"], 0.5)
+            self.assertEqual(by_hsn["1101"]["taxable_value"], 50.0)
+            self.assertEqual(by_hsn["1101"]["cgst"], 1.25)
+            self.assertEqual(by_hsn["1101"]["sgst"], 1.25)
+            self.assertAlmostEqual(by_hsn["2106"]["cgst"], 2.14, places=2)
+            self.assertEqual(by_hsn["2202"]["cgst"], 4.38)
+
+            # 5. Inter-State IGST sale puts tax strictly in igst with 0 cgst/sgst
+            igst_sale = self.client.post(
+                "/api/sales/",
+                headers=hdr,
+                json={
+                    "sale_type": "retail",
+                    "payment_mode": "UPI",
+                    "is_igst": True,
+                    "items": [{"product_id": p_atta["id"], "quantity": 1.0}],  # 105 @ 5% -> taxable 100, igst 5.0
+                },
+            )
+            self.assertEqual(igst_sale.status_code, 200)
+            # Check on another shop for isolated pure IGST verification
+            hdr_igst = self._auth_header("uIgstOnly", "igstonly@test.com")
+            self.client.get("/api/shop/profile", headers=hdr_igst)
+            p_ig = self.client.post(
+                "/api/products/",
+                headers=hdr_igst,
+                json={"name": "Sugar", "hsn_code": "1701", "gst_rate": 5.0, "retail_price": 105.0, "stock_qty": 10},
+            ).json()
+            self.client.post(
+                "/api/sales/",
+                headers=hdr_igst,
+                json={"sale_type": "retail", "payment_mode": "UPI", "is_igst": True, "items": [{"product_id": p_ig["id"], "quantity": 1}]},
+            )
+            igst_report = self.client.get("/api/reports/gst-summary", headers=hdr_igst).json()
+            row_ig = igst_report["rows"][0]
+            self.assertEqual(row_ig["taxable_value"], 100.0)
+            self.assertEqual(row_ig["igst"], 5.0)
+            self.assertEqual(row_ig["cgst"], 0.0)
+            self.assertEqual(row_ig["sgst"], 0.0)
+
+    def test_08_three_role_rbac_and_product_archive(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_admin = self._auth_header("uRbacAdmin", "rbac_owner@test.com")
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_admin).status_code, 200)
+
+            # Admin invites 2 distinct staff roles: cashier + inventory_manager
+            self.assertEqual(
+                self.client.post(
+                    "/api/staff/",
+                    headers=hdr_admin,
+                    json={"email": "counter1@test.com", "display_name": "Counter Raju", "role": "cashier"},
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.client.post(
+                    "/api/staff/",
+                    headers=hdr_admin,
+                    json={"email": "godown1@test.com", "display_name": "Godown Mohan", "role": "inventory_manager"},
+                ).status_code,
+                200,
+            )
+
+            hdr_cashier = self._auth_header("uRbacCash", "counter1@test.com")
+            hdr_inv = self._auth_header("uRbacInv", "godown1@test.com")
+
+            # Inventory Manager creates a product with real cost_price=45.0
+            prod_res = self.client.post(
+                "/api/products/",
+                headers=hdr_inv,
+                json={
+                    "name": "Billed Lays Packet",
+                    "barcode": "8901491199999",
+                    "cost_price": 45.0,
+                    "retail_price": 60.0,
+                    "wholesale_price": 55.0,
+                    "stock_qty": 25,
+                },
+            )
+            self.assertEqual(prod_res.status_code, 200)
+            prod_id = prod_res.json()["id"]
+            self.assertEqual(prod_res.json()["cost_price"], 45.0)
+
+            # Inventory Manager sees real cost_price + can access vendors/low-stock/batches, BLOCKED from POS & profit analytics
+            inv_list = self.client.get("/api/products/", headers=hdr_inv).json()
+            self.assertEqual(inv_list[0]["cost_price"], 45.0)
+            self.assertEqual(self.client.get("/api/vendors/", headers=hdr_inv).status_code, 200)
+            self.assertEqual(self.client.get("/api/reports/low-stock", headers=hdr_inv).status_code, 200)
+            self.assertEqual(
+                self.client.post(
+                    "/api/sales/",
+                    headers=hdr_inv,
+                    json={"sale_type": "retail", "payment_mode": "Cash", "items": [{"product_id": prod_id, "quantity": 1}]},
+                ).status_code,
+                403,
+            )
+            self.assertEqual(self.client.get("/api/reports/daily-sales", headers=hdr_inv).status_code, 403)
+            self.assertEqual(self.client.get("/api/reports/analytics", headers=hdr_inv).status_code, 403)
+            self.assertEqual(self.client.get("/api/staff/", headers=hdr_inv).status_code, 403)
+            self.assertEqual(self.client.put("/api/shop/profile", headers=hdr_inv, json={"name": "Hack"}).status_code, 403)
+
+            # Cashier gets masked cost_price==0.0 on GET /api/products/, CAN sell, BLOCKED from inventory writes/vendors/analytics
+            cash_list = self.client.get("/api/products/", headers=hdr_cashier).json()
+            self.assertEqual(cash_list[0]["cost_price"], 0.0)
+            self.assertEqual(cash_list[0]["retail_price"], 60.0)
+            self.assertEqual(self.client.get("/api/vendors/", headers=hdr_cashier).status_code, 403)
+            self.assertEqual(self.client.get("/api/purchases/", headers=hdr_cashier).status_code, 403)
+            self.assertEqual(self.client.get("/api/bills/", headers=hdr_cashier).status_code, 403)
+            self.assertEqual(self.client.get("/api/batches/", headers=hdr_cashier).status_code, 403)
+            self.assertEqual(
+                self.client.post(
+                    "/api/products/",
+                    headers=hdr_cashier,
+                    json={"name": "Bypass", "retail_price": 10.0},
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.patch(f"/api/products/{prod_id}/archive", headers=hdr_cashier, json={"is_active": False}).status_code,
+                403,
+            )
+
+            # Cashier creates a sale -> now product cannot be deleted (400), but Inventory Manager/Admin can ARCHIVE it!
+            sale_res = self.client.post(
+                "/api/sales/",
+                headers=hdr_cashier,
+                json={"sale_type": "retail", "payment_mode": "Cash", "items": [{"product_id": prod_id, "quantity": 1}]},
+            )
+            self.assertEqual(sale_res.status_code, 200)
+            self.assertEqual(self.client.get("/api/reports/daily-sales", headers=hdr_cashier).status_code, 200)
+
+            del_blocked = self.client.delete(f"/api/products/{prod_id}", headers=hdr_inv)
+            self.assertEqual(del_blocked.status_code, 400)
+            self.assertIn("Archive", del_blocked.json()["detail"])
+
+            # Archive product -> hidden from default GET /products/ & barcode lookup, visible on include_inactive=true
+            arch_res = self.client.patch(
+                f"/api/products/{prod_id}/archive",
+                headers=hdr_inv,
+                json={"is_active": False},
+            )
+            self.assertEqual(arch_res.status_code, 200)
+            self.assertFalse(arch_res.json()["is_active"])
+            self.assertEqual(len(self.client.get("/api/products/", headers=hdr_cashier).json()), 0)
+            self.assertEqual(self.client.get("/api/products/barcode/8901491199999", headers=hdr_cashier).status_code, 404)
+            self.assertEqual(len(self.client.get("/api/products/?include_inactive=true", headers=hdr_inv).json()), 1)
+            # Even if Cashier requests include_inactive=true, Cashier still sees only active items
+            self.assertEqual(len(self.client.get("/api/products/?include_inactive=true", headers=hdr_cashier).json()), 0)
+
+            # Restore product -> visible again everywhere
+            rest_res = self.client.patch(
+                f"/api/products/{prod_id}/archive",
+                headers=hdr_admin,
+                json={"is_active": True},
+            )
+            self.assertEqual(rest_res.status_code, 200)
+            self.assertTrue(rest_res.json()["is_active"])
+            self.assertEqual(len(self.client.get("/api/products/", headers=hdr_cashier).json()), 1)
+
+    def test_09_enterprise_zoho_pack(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_admin = self._auth_header("uZohoAdmin", "zoho_ent@test.com")
+            hdr_other = self._auth_header("uZohoOther", "zoho_other@test.com")
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_admin).status_code, 200)
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_other).status_code, 200)
+
+            # Invite a cashier
+            self.assertEqual(
+                self.client.post(
+                    "/api/staff/",
+                    headers=hdr_admin,
+                    json={"email": "zoho_cash@test.com", "display_name": "Zoho Cashier", "role": "cashier"},
+                ).status_code,
+                200,
+            )
+            hdr_cash = self._auth_header("uZohoCash", "zoho_cash@test.com")
+
+            # 1. Onboarding Checklist starts at 1/6 (user_count > 1 gives staff_or_register) then advances as data is added
+            ob0 = self.client.get("/api/shop/onboarding-status", headers=hdr_admin).json()
+            self.assertEqual(ob0["total_steps"], 6)
+
+            self.client.put(
+                "/api/shop/profile",
+                headers=hdr_admin,
+                json={"name": "Zoho Mart", "phone": "9876543210", "gstin": "09ZZZZZ1234Z1Z5", "upi_id": "zoho@upi"},
+            )
+            cat = self.client.post("/api/categories/", headers=hdr_admin, json={"name": "Beverages"}).json()
+            ven = self.client.post("/api/vendors/", headers=hdr_admin, json={"name": "Metro Wholesale"}).json()
+            prod = self.client.post(
+                "/api/products/",
+                headers=hdr_admin,
+                json={
+                    "name": "Cold Coffee Can",
+                    "category_id": cat["id"],
+                    "preferred_vendor_id": ven["id"],
+                    "hsn_code": "2202",
+                    "gst_rate": 18.0,
+                    "cost_price": 40.0,
+                    "retail_price": 100.0,
+                    "stock_qty": 30,
+                },
+            ).json()
+            cust = self.client.post(
+                "/api/customers/",
+                headers=hdr_admin,
+                json={"name": "Amit Patel", "phone_number": "9000011111"},
+            ).json()
+
+            # 2. Cash Register Open -> Split Sale (₹120 Cash + ₹80 UPI = ₹200 -> earns 2 loyalty pts) -> Active -> Close
+            sess_open = self.client.post("/api/cash-sessions/open", headers=hdr_cash, json={"opening_balance": 1000.0})
+            self.assertEqual(sess_open.status_code, 200)
+            sess_id = sess_open.json()["id"]
+
+            s1 = self.client.post(
+                "/api/sales/",
+                headers=hdr_cash,
+                json={
+                    "customer_id": cust["id"],
+                    "sale_type": "retail",
+                    "payment_mode": "Split",
+                    "split_payments": [{"mode": "Cash", "amount": 120.0}, {"mode": "UPI", "amount": 80.0}],
+                    "items": [{"product_id": prod["id"], "quantity": 2}],
+                },
+            )
+            self.assertEqual(s1.status_code, 200)
+
+            active = self.client.get("/api/cash-sessions/active", headers=hdr_cash).json()
+            self.assertEqual(active["cash_sales_total"], 120.0)
+            self.assertEqual(active["upi_sales_total"], 80.0)
+            self.assertEqual(active["expected_cash"], 1120.0)
+
+            closed = self.client.patch(
+                f"/api/cash-sessions/{sess_id}/close",
+                headers=hdr_cash,
+                json={"closing_balance": 1100.0, "notes": "Short 20"},
+            )
+            self.assertEqual(closed.status_code, 200)
+            self.assertEqual(closed.json()["difference"], 20.0)
+
+            # 3. Loyalty Points Redeem on next bill (Amit earned 2 pts on ₹200 -> redeems 2 pts for ₹2 off ₹100 = ₹98)
+            cust_pts = self.client.get(f"/api/customers/{cust['id']}", headers=hdr_admin).json()["loyalty_points"]
+            self.assertEqual(cust_pts, 2)
+
+            s2 = self.client.post(
+                "/api/sales/",
+                headers=hdr_cash,
+                json={
+                    "customer_id": cust["id"],
+                    "sale_type": "retail",
+                    "payment_mode": "Cash",
+                    "loyalty_points_redeemed": 2,
+                    "items": [{"product_id": prod["id"], "quantity": 1}],
+                },
+            )
+            self.assertEqual(s2.status_code, 200)
+            self.assertEqual(s2.json()["loyalty_points_redeemed"], 2)
+            self.assertEqual(s2.json()["loyalty_discount"], 2.0)
+            self.assertEqual(s2.json()["final_amount"], 98.0)
+
+            # 4. Onboarding checklist now 6/6 (100%)
+            ob_done = self.client.get("/api/shop/onboarding-status", headers=hdr_admin).json()
+            self.assertEqual(ob_done["completed_count"], 6)
+            self.assertEqual(ob_done["progress_pct"], 100)
+
+            # 5. All Reports Hub (16 reports) + CSV + RBAC check
+            cat_meta = self.client.get("/api/reports/catalog", headers=hdr_admin)
+            self.assertEqual(cat_meta.status_code, 200)
+            self.assertEqual(len(cat_meta.json()), 16)
+            self.assertEqual(self.client.get("/api/reports/catalog", headers=hdr_cash).status_code, 403)
+
+            for rid in (
+                "sales_by_item",
+                "sales_by_category",
+                "sales_by_customer",
+                "sales_by_staff",
+                "inventory_valuation",
+                "vendor_payables",
+                "invoice_register",
+            ):
+                rep = self.client.get(f"/api/reports/catalog/{rid}", headers=hdr_admin)
+                self.assertEqual(rep.status_code, 200, f"Failed report {rid}")
+                self.assertGreaterEqual(len(rep.json()["rows"]), 1, f"Empty rows on {rid}")
+
+            csv_rep = self.client.get("/api/reports/catalog/sales_by_item?export_csv=true", headers=hdr_admin)
+            self.assertEqual(csv_rep.status_code, 200)
+            self.assertIn("Cold Coffee Can", csv_rep.text)
+            self.assertEqual(self.client.get("/api/reports/catalog/unknown_xyz", headers=hdr_admin).status_code, 404)
+
+            # 6. 1-Click Shop Backup JSON (Admin allowed, Cashier 403, strictly tenant-scoped)
+            self.assertEqual(self.client.get("/api/shop/backup", headers=hdr_cash).status_code, 403)
+            bkp = self.client.get("/api/shop/backup", headers=hdr_admin)
+            self.assertEqual(bkp.status_code, 200)
+            bkp_json = bkp.json()
+            self.assertEqual(bkp_json["shop"]["name"], "Zoho Mart")
+            self.assertEqual(len(bkp_json["products"]), 1)
+            self.assertEqual(len(bkp_json["sales"]), 2)
+
+            bkp_other = self.client.get("/api/shop/backup", headers=hdr_other).json()
+            self.assertEqual(len(bkp_other["products"]), 0)
+            self.assertEqual(len(bkp_other["sales"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
 from database import get_db
-from auth import get_current_user, require_active_subscription
+from auth import get_current_user, require_active_subscription, require_pos_access
 from utils.audit import log_activity
 
 router = APIRouter(prefix="/api/customers", tags=["Customers"])
@@ -14,6 +14,7 @@ def create_customer(
     customer: schemas.CustomerCreate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_pos_access),
 ):
     shop_id = current_user.shop_id
     if customer.phone_number:
@@ -74,6 +75,7 @@ def update_customer(
     payload: schemas.CustomerUpdate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_active_subscription),
+    _role: models.User = Depends(require_pos_access),
 ):
     shop_id = current_user.shop_id
     customer = (
@@ -110,7 +112,7 @@ def pay_dues(
     customer_id: int,
     payment: schemas.PaymentCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_pos_access),
 ):
     shop_id = current_user.shop_id
     customer = (
@@ -168,7 +170,7 @@ def pay_dues(
 def get_customer_ledger(
     customer_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_pos_access),
 ):
     shop_id = current_user.shop_id
     customer = (

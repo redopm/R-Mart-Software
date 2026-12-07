@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Trash2, Plus, Minus, ShoppingCart, Tag, PauseCircle, Scale } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
 import { useWeighingScale } from '../hooks/useWeighingScale';
 
 const WEIGHABLE_UNITS = new Set(['kg', 'gram', 'ltr']);
@@ -18,6 +19,27 @@ const Cart = ({ onCheckout, onHoldBill }) => {
         getItemPriceInfo,
     } = useCart();
     const { active: scaleActive, liveWeightKg } = useWeighingScale();
+    const { shopProfile } = useAuth();
+    const defaultGstRate = Number(shopProfile?.default_gst_rate ?? 5);
+
+    const gstSummary = useMemo(() => {
+        const slabMap = {};
+        let totalTax = 0;
+        for (const item of cartItems) {
+            const { price } = getItemPriceInfo(item);
+            const rate = Number(item.gst_rate ?? defaultGstRate);
+            const lineTotal = price * Number(item.quantity || 0);
+            const taxable = rate > 0 ? lineTotal / (1 + rate / 100) : lineTotal;
+            const tax = lineTotal - taxable;
+            totalTax += tax;
+            const key = rate.toFixed(1).replace(/\.0$/, '');
+            slabMap[key] = (slabMap[key] || 0) + tax;
+        }
+        return {
+            totalTax,
+            slabs: Object.entries(slabMap).sort((a, b) => Number(a[0]) - Number(b[0])),
+        };
+    }, [cartItems, getItemPriceInfo, defaultGstRate]);
 
     if (cartItems.length === 0) {
         return (
@@ -89,6 +111,7 @@ const Cart = ({ onCheckout, onHoldBill }) => {
                     const itemTotal = price * item.quantity;
                     const unit = (item.unit || 'pcs').toLowerCase();
                     const isWeighable = WEIGHABLE_UNITS.has(unit);
+                    const itemGstRate = Number(item.gst_rate ?? defaultGstRate);
 
                     return (
                         <div
@@ -138,8 +161,11 @@ const Cart = ({ onCheckout, onHoldBill }) => {
                                     </button>
                                 </div>
                                 <div className="text-right">
-                                    <div className="text-xs text-gray-500 mb-0.5">
-                                        {item.quantity} {unit} × ₹{price.toFixed(2)}
+                                    <div className="text-xs text-gray-500 mb-0.5 flex items-center justify-end gap-1.5">
+                                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-gray-100 text-gray-600">
+                                            GST {itemGstRate}%
+                                        </span>
+                                        <span>{item.quantity} {unit} × ₹{price.toFixed(2)}</span>
                                     </div>
                                     <div className="font-bold text-gray-900 leading-none">₹{itemTotal.toFixed(2)}</div>
                                 </div>
@@ -194,6 +220,19 @@ const Cart = ({ onCheckout, onHoldBill }) => {
 
             {/* Summary & Checkout Button */}
             <div className="p-4 border-t border-orange-200 bg-orange-50 shrink-0">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-[11px] text-gray-600">
+                    <span className="font-semibold">Incl. GST: ₹{gstSummary.totalTax.toFixed(2)}</span>
+                    <div className="flex flex-wrap gap-1">
+                        {gstSummary.slabs.map(([rateLabel, taxAmt]) => (
+                            <span
+                                key={rateLabel}
+                                className="px-1.5 py-0.5 rounded bg-white border border-orange-200 text-gray-700 font-bold text-[10px]"
+                            >
+                                {rateLabel}%: ₹{taxAmt.toFixed(2)}
+                            </span>
+                        ))}
+                    </div>
+                </div>
                 <div className="flex justify-between items-center mb-3">
                     <span className="text-gray-600 font-medium">Grand Total</span>
                     <span className="text-3xl font-extrabold text-orange-600">₹{cartTotal.toFixed(2)}</span>

@@ -37,6 +37,9 @@ export const AuthProvider = ({ children }) => {
             const cached = await getCachedShopProfile();
             if (cached) {
                 setShopProfile(cached);
+                if (cached.user_role) {
+                    setUser((prev) => (prev ? { ...prev, role: cached.user_role } : prev));
+                }
                 return cached;
             }
             return null;
@@ -50,7 +53,7 @@ export const AuthProvider = ({ children }) => {
                     uid: currentUser.uid,
                     email: currentUser.email,
                     username: currentUser.email.split('@')[0],
-                    role: 'admin',
+                    role: 'cashier',
                 });
                 await refreshShopProfile();
             } else {
