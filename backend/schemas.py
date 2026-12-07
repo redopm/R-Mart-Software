@@ -176,11 +176,18 @@ class BatchBase(BaseModel):
     batch_number: str
     mfg_date: Optional[date] = None
     expiry_date: Optional[date] = None
-    quantity: int
+    quantity: float
 
 
 class BatchCreate(BatchBase):
     pass
+
+
+class BatchUpdate(BaseModel):
+    batch_number: Optional[str] = None
+    mfg_date: Optional[date] = None
+    expiry_date: Optional[date] = None
+    quantity: Optional[float] = None
 
 
 class BatchResponse(BatchBase):
@@ -502,8 +509,8 @@ class ProductBase(BaseModel):
     retail_price: float = 0.0
     wholesale_price: float = 0.0
 
-    stock_qty: int = 0
-    min_stock_alert: int = 5
+    stock_qty: float = 0.0
+    min_stock_alert: float = 5.0
 
     weight: Optional[float] = None
     dimensions: Optional[str] = None
@@ -531,7 +538,7 @@ class ProductResponse(ProductBase):
 
 
 class StockUpdate(BaseModel):
-    quantity: int
+    quantity: float
 
 
 # --- Sale Schemas ---
@@ -557,7 +564,7 @@ class SplitPaymentLeg(BaseModel):
 class SaleItemBase(BaseModel):
     product_id: int
     batch_id: Optional[int] = None
-    quantity: int
+    quantity: float
 
 
 class SaleItemCreate(SaleItemBase):
@@ -765,7 +772,7 @@ class PicklistPickRequest(BaseModel):
 # ----------------- PHASE 3: HELD BILLS ----------------- #
 class HeldBillItemBase(BaseModel):
     product_id: int
-    quantity: int = 1
+    quantity: float = 1.0
 
 
 class HeldBillItemResponse(HeldBillItemBase):
@@ -826,7 +833,7 @@ class CashSessionResponse(BaseModel):
 # ----------------- PHASE 3: RETURNS & REFUNDS ----------------- #
 class ReturnItemBase(BaseModel):
     product_id: int
-    quantity_returned: int = 1
+    quantity_returned: float = 1.0
     price_per_unit: float = 0.0
     restock: bool = True
 

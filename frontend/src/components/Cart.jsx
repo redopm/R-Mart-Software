@@ -1,18 +1,23 @@
 import React from 'react';
-import { Trash2, Plus, Minus, ShoppingCart, Tag, PauseCircle } from 'lucide-react';
+import { Trash2, Plus, Minus, ShoppingCart, Tag, PauseCircle, Scale } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { useWeighingScale } from '../hooks/useWeighingScale';
+
+const WEIGHABLE_UNITS = new Set(['kg', 'gram', 'ltr']);
 
 const Cart = ({ onCheckout, onHoldBill }) => {
     const {
         cartItems,
         removeFromCart,
         updateQuantity,
+        setItemQuantity,
         clearCart,
         cartTotal,
         saleType,
         toggleSaleType,
         getItemPriceInfo,
     } = useCart();
+    const { active: scaleActive, liveWeightKg } = useWeighingScale();
 
     if (cartItems.length === 0) {
         return (
@@ -82,6 +87,8 @@ const Cart = ({ onCheckout, onHoldBill }) => {
                 {cartItems.map((item) => {
                     const { price, tierName } = getItemPriceInfo(item);
                     const itemTotal = price * item.quantity;
+                    const unit = (item.unit || 'pcs').toLowerCase();
+                    const isWeighable = WEIGHABLE_UNITS.has(unit);
 
                     return (
                         <div
@@ -108,16 +115,23 @@ const Cart = ({ onCheckout, onHoldBill }) => {
                             </div>
 
                             <div className="flex justify-between items-center mt-1">
-                                <div className="flex items-center gap-2 bg-gray-50 rounded-md border border-gray-100 p-0.5">
+                                <div className="flex items-center gap-1 bg-gray-50 rounded-md border border-gray-200 p-0.5">
                                     <button
-                                        onClick={() => updateQuantity(item.product_id, -1)}
+                                        onClick={() => updateQuantity(item.product_id, isWeighable && unit === 'kg' ? -0.25 : -1)}
                                         className="p-1 hover:bg-white rounded hover:shadow-sm text-gray-600 transition-all font-bold"
                                     >
                                         <Minus size={14} />
                                     </button>
-                                    <span className="w-8 text-center font-semibold text-sm">{item.quantity}</span>
+                                    <input
+                                        type="number"
+                                        step="any"
+                                        min="0.001"
+                                        value={item.quantity}
+                                        onChange={(e) => setItemQuantity(item.product_id, e.target.value)}
+                                        className="w-14 text-center font-bold text-sm bg-transparent outline-none"
+                                    />
                                     <button
-                                        onClick={() => updateQuantity(item.product_id, 1)}
+                                        onClick={() => updateQuantity(item.product_id, isWeighable && unit === 'kg' ? 0.25 : 1)}
                                         className="p-1 hover:bg-white rounded hover:shadow-sm text-gray-600 transition-all font-bold"
                                     >
                                         <Plus size={14} />
@@ -125,11 +139,54 @@ const Cart = ({ onCheckout, onHoldBill }) => {
                                 </div>
                                 <div className="text-right">
                                     <div className="text-xs text-gray-500 mb-0.5">
-                                        {item.quantity} × ₹{price.toFixed(2)}
+                                        {item.quantity} {unit} × ₹{price.toFixed(2)}
                                     </div>
                                     <div className="font-bold text-gray-900 leading-none">₹{itemTotal.toFixed(2)}</div>
                                 </div>
                             </div>
+
+                            {/* Quick Loose Weight Chips for kg/ltr/gram items */}
+                            {isWeighable && (
+                                <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-gray-100">
+                                    {unit === 'kg' || unit === 'ltr' ? (
+                                        <>
+                                            {[
+                                                { label: '250g', val: 0.25 },
+                                                { label: '500g', val: 0.5 },
+                                                { label: '1kg', val: 1 },
+                                                { label: '2kg', val: 2 },
+                                            ].map((chip) => (
+                                                <button
+                                                    key={chip.label}
+                                                    type="button"
+                                                    onClick={() => setItemQuantity(item.product_id, chip.val)}
+                                                    className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                                        Number(item.quantity) === chip.val
+                                                            ? 'bg-orange-600 text-white border-orange-600'
+                                                            : 'bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100'
+                                                    }`}
+                                                >
+                                                    {chip.label}
+                                                </button>
+                                            ))}
+                                        </>
+                                    ) : null}
+                                    {scaleActive && liveWeightKg > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setItemQuantity(
+                                                    item.product_id,
+                                                    unit === 'gram' ? Math.round(liveWeightKg * 1000) : liveWeightKg
+                                                )
+                                            }
+                                            className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white flex items-center gap-1 hover:bg-emerald-700"
+                                        >
+                                            <Scale size={10} /> Use {liveWeightKg.toFixed(3)}kg
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     );
                 })}

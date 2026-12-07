@@ -27,17 +27,25 @@ def create_batch(
     if not product:
         raise HTTPException(status_code=404, detail="Product not found!")
 
-    db_batch = models.Batch(**batch.dict(), product_id=product_id, shop_id=shop_id)
+    qty = round(float(batch.quantity), 3)
+    db_batch = models.Batch(
+        batch_number=batch.batch_number,
+        mfg_date=batch.mfg_date,
+        expiry_date=batch.expiry_date,
+        quantity=qty,
+        product_id=product_id,
+        shop_id=shop_id,
+    )
     db.add(db_batch)
 
-    product.stock_qty += batch.quantity
+    product.stock_qty = round(float(product.stock_qty or 0.0) + qty, 3)
     log_activity(
         db,
         current_user,
         "BATCH_ADDED",
         "Batch",
         batch.batch_number,
-        f"Added {batch.quantity} units of {product.name}",
+        f"Added {qty} units of {product.name}",
     )
 
     db.commit()
@@ -121,3 +129,87 @@ def list_expiring_batches(
         }
         for b in batches
     ]
+
+
+@expiring_router.put("/{batch_id}", response_model=schemas.BatchResponse)
+def update_batch(
+    batch_id: int,
+    payload: schemas.BatchUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_active_subscription),
+):
+    shop_id = current_user.shop_id
+    db_batch = (
+        db.query(models.Batch)
+        .filter(models.Batch.id == batch_id, models.Batch.shop_id == shop_id)
+        .first()
+    )
+    if not db_batch:
+        raise HTTPException(status_code=404, detail="Batch not found!")
+
+    product = (
+        db.query(models.Product)
+        .filter(models.Product.id == db_batch.product_id, models.Product.shop_id == shop_id)
+        .first()
+    )
+
+    if payload.batch_number is not None:
+        db_batch.batch_number = payload.batch_number
+    if payload.mfg_date is not None:
+        db_batch.mfg_date = payload.mfg_date
+    if payload.expiry_date is not None:
+        db_batch.expiry_date = payload.expiry_date
+    if payload.quantity is not None:
+        new_qty = round(max(0.0, float(payload.quantity)), 3)
+        delta = round(new_qty - float(db_batch.quantity or 0.0), 3)
+        db_batch.quantity = new_qty
+        if product:
+            product.stock_qty = round(max(0.0, float(product.stock_qty or 0.0) + delta), 3)
+
+    log_activity(
+        db,
+        current_user,
+        "BATCH_UPDATED",
+        "Batch",
+        db_batch.batch_number,
+        f"Updated batch #{db_batch.id} (qty={db_batch.quantity})",
+    )
+    db.commit()
+    db.refresh(db_batch)
+    return db_batch
+
+
+@expiring_router.delete("/{batch_id}")
+def delete_batch(
+    batch_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_active_subscription),
+):
+    shop_id = current_user.shop_id
+    db_batch = (
+        db.query(models.Batch)
+        .filter(models.Batch.id == batch_id, models.Batch.shop_id == shop_id)
+        .first()
+    )
+    if not db_batch:
+        raise HTTPException(status_code=404, detail="Batch not found!")
+
+    product = (
+        db.query(models.Product)
+        .filter(models.Product.id == db_batch.product_id, models.Product.shop_id == shop_id)
+        .first()
+    )
+    if product:
+        product.stock_qty = round(max(0.0, float(product.stock_qty or 0.0) - float(db_batch.quantity or 0.0)), 3)
+
+    log_activity(
+        db,
+        current_user,
+        "BATCH_DELETED",
+        "Batch",
+        db_batch.batch_number,
+        f"Deleted batch #{db_batch.id} (removed qty={db_batch.quantity})",
+    )
+    db.delete(db_batch)
+    db.commit()
+    return {"message": "Batch deleted"}

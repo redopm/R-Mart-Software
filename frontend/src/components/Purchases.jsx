@@ -95,7 +95,16 @@ const Purchases = () => {
             if (!poForm.vendor_id) return alert("Select a vendor");
             if (poForm.items.some(i => !i.product_id)) return alert("Select products for all lines");
 
-            await api.post('/purchases/', poForm);
+            await api.post('/purchases/', {
+                ...poForm,
+                vendor_id: parseInt(poForm.vendor_id, 10),
+                expected_date: poForm.expected_date || null,
+                items: poForm.items.map((i) => ({
+                    product_id: parseInt(i.product_id, 10),
+                    quantity_ordered: parseInt(i.quantity_ordered, 10) || 1,
+                    unit_cost: parseFloat(i.unit_cost) || 0,
+                })),
+            });
             alert("Purchase Order generated!");
             setIsCreateOpen(false);
             setPoForm({ vendor_id: '', expected_date: '', notes: '', items: [{ product_id: '', quantity_ordered: 1, unit_cost: 0 }] });

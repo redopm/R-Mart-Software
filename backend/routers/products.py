@@ -255,7 +255,7 @@ def add_stock(
     if not product:
         raise HTTPException(status_code=404, detail="Product not found!")
 
-    product.stock_qty += stock.quantity
+    product.stock_qty = round(float(product.stock_qty or 0.0) + float(stock.quantity), 3)
     db.commit()
     db.refresh(product)
     return product
@@ -296,8 +296,8 @@ async def bulk_upload_products(
             mrp = float(row.get("mrp", 0) or 0)
             retail_price = float(row.get("retail_price", 0) or 0)
             wholesale_price = float(row.get("wholesale_price", 0) or 0)
-            stock_qty = int(float(row.get("stock_qty", 0) or 0))
-            min_stock_alert = int(float(row.get("min_stock_alert", 5) or 5))
+            stock_qty = round(float(row.get("stock_qty", 0) or 0), 3)
+            min_stock_alert = round(float(row.get("min_stock_alert", 5) or 5), 3)
             weight = float(row.get("weight", 0) or 0) or None
             hsn_code = (row.get("hsn_code") or "").strip() or None
             gst_rate = float(row.get("gst_rate", 5.0) or 5.0)

@@ -32,7 +32,7 @@ function numberToWordsINR(num) {
 }
 
 const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / Next Bill (Esc)' }) => {
-    const [viewMode, setViewMode] = useState('thermal'); // 'thermal' | 'a4'
+    const [viewMode, setViewMode] = useState(() => localStorage.getItem('chhotashop_thermal_mode') || 'thermal'); // 'thermal58' | 'thermal' | 'a4'
     const [whatsappPhone, setWhatsappPhone] = useState(
         sale?.customer?.phone_number || sale?.customer_phone || ''
     );
@@ -189,24 +189,34 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                 <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-2 rounded-t-2xl print:hidden shrink-0">
                     <div className="flex bg-gray-200 p-1 rounded-lg">
                         <button
+                            onClick={() => setViewMode('thermal58')}
+                            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-bold transition ${
+                                viewMode === 'thermal58'
+                                    ? 'bg-white text-orange-600 shadow-sm'
+                                    : 'text-gray-600 hover:text-gray-900'
+                            }`}
+                        >
+                            <Receipt size={13} /> 58mm
+                        </button>
+                        <button
                             onClick={() => setViewMode('thermal')}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-bold transition ${
                                 viewMode === 'thermal'
                                     ? 'bg-white text-orange-600 shadow-sm'
                                     : 'text-gray-600 hover:text-gray-900'
                             }`}
                         >
-                            <Receipt size={14} /> 80mm Thermal
+                            <Receipt size={13} /> 80mm Thermal
                         </button>
                         <button
                             onClick={() => setViewMode('a4')}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-bold transition ${
                                 viewMode === 'a4'
                                     ? 'bg-white text-orange-600 shadow-sm'
                                     : 'text-gray-600 hover:text-gray-900'
                             }`}
                         >
-                            <FileText size={14} /> A4 GST Invoice
+                            <FileText size={13} /> A4 GST
                         </button>
                     </div>
                     <button
@@ -220,8 +230,8 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
 
                 {/* Printable Invoice Area */}
                 <div id="printable-invoice-area" className="overflow-y-auto flex-1 bg-white">
-                    {viewMode === 'thermal' ? (
-                        <div className="p-5 text-center bg-white font-mono text-xs text-gray-900 tracking-tight leading-snug max-w-[380px] mx-auto">
+                    {viewMode === 'thermal' || viewMode === 'thermal58' ? (
+                        <div className={`p-4 text-center bg-white font-mono text-gray-900 tracking-tight leading-snug mx-auto ${viewMode === 'thermal58' ? 'text-[10px] max-w-[260px]' : 'text-xs max-w-[380px]'}`}>
                             <h2 className="text-lg font-bold uppercase mb-1">{store.name}</h2>
                             {(store.cin || store.gstin || store.fssai) && (
                                 <p className="mb-1.5 uppercase text-[11px] opacity-90">
@@ -553,24 +563,30 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                         </button>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-4 gap-2">
                         <button
                             onClick={onClose}
-                            className="px-3 py-2.5 bg-white border border-gray-300 text-gray-700 text-xs font-bold rounded-lg hover:bg-gray-100 transition"
+                            className="px-2 py-2.5 bg-white border border-gray-300 text-gray-700 text-xs font-bold rounded-lg hover:bg-gray-100 transition"
                         >
                             {afterCloseLabel}
                         </button>
                         <button
-                            onClick={() => triggerPrint('thermal')}
-                            className="px-3 py-2.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-sm transition"
+                            onClick={() => triggerPrint('thermal58')}
+                            className="px-2 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1 shadow-sm transition"
                         >
-                            <Printer size={15} /> 80mm Print (P)
+                            <Printer size={14} /> 58mm
+                        </button>
+                        <button
+                            onClick={() => triggerPrint('thermal')}
+                            className="px-2 py-2.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1 shadow-sm transition"
+                        >
+                            <Printer size={14} /> 80mm (P)
                         </button>
                         <button
                             onClick={() => triggerPrint('a4')}
-                            className="px-3 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-sm transition"
+                            className="px-2 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1 shadow-sm transition"
                         >
-                            <FileText size={15} /> A4 GST Print
+                            <FileText size={14} /> A4 GST
                         </button>
                     </div>
                 </div>

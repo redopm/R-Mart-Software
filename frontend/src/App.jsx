@@ -32,6 +32,7 @@ function POSDashboard() {
     const [isHeldModalOpen, setIsHeldModalOpen] = useState(false);
     const [heldCount, setHeldCount] = useState(0);
     const [posNotice, setPosNotice] = useState('');
+    const [searchFlash, setSearchFlash] = useState(0);
     const searchInputRef = useRef(null);
 
     const { cartItems, saleType, toggleSaleType, clearCart } = useCart();
@@ -45,13 +46,22 @@ function POSDashboard() {
         refreshHeldCount();
     }, [refreshHeldCount]);
 
-    const showPosNotice = (msg) => {
+    const showPosNotice = useCallback((msg) => {
         setPosNotice(msg);
         setTimeout(() => setPosNotice(''), 2200);
-    };
+    }, []);
+
+    const focusSearchBox = useCallback(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        setSearchFlash((c) => c + 1);
+    }, []);
 
     const handleHoldBill = useCallback(async () => {
-        if (cartItems.length === 0) return;
+        if (cartItems.length === 0) {
+            showPosNotice('Cart empty — add items before holding');
+            return;
+        }
         const label = window.prompt('Enter label for Held Bill (optional):', '') ?? null;
         if (label === null) return;
         try {
@@ -59,55 +69,73 @@ function POSDashboard() {
             clearCart();
             await refreshHeldCount();
             showPosNotice(res.offline ? 'Bill held locally (Offline)' : 'Bill held! Press F6 to recall.');
-            searchInputRef.current?.focus();
+            focusSearchBox();
         } catch (err) {
             alert(err.response?.data?.detail?.message || err.response?.data?.detail || 'Failed to hold bill');
         }
-    }, [cartItems, saleType, clearCart, refreshHeldCount]);
+    }, [cartItems, saleType, clearCart, refreshHeldCount, showPosNotice, focusSearchBox]);
+
+    const openCheckout = useCallback(() => {
+        if (cartItems.length === 0) {
+            showPosNotice('Cart empty hai — pehle item add karo!');
+            focusSearchBox();
+            return;
+        }
+        setIsCheckoutOpen(true);
+    }, [cartItems.length, showPosNotice, focusSearchBox]);
 
     const handleCloseModalsAndFocus = () => {
         setIsCheckoutOpen(false);
         setIsHeldModalOpen(false);
         setTimeout(() => {
-            searchInputRef.current?.focus();
-            searchInputRef.current?.select();
+            focusSearchBox();
         }, 60);
     };
 
     useEffect(() => {
         const handleKeyDown = (e) => {
-            if (e.key === 'F1' || e.key === 'F2') {
+            const k = e.key;
+            const c = e.code;
+
+            if (k === 'F1' || k === 'F2' || c === 'F1' || c === 'F2' || (e.ctrlKey && k.toLowerCase() === 'k')) {
                 e.preventDefault();
+                e.stopPropagation();
                 if (!isCheckoutOpen && !isHeldModalOpen) {
-                    searchInputRef.current?.focus();
-                    searchInputRef.current?.select();
+                    focusSearchBox();
+                    showPosNotice('Search / Barcode Ready');
                 }
-            } else if (e.key === 'F3') {
+            } else if (k === 'F3' || c === 'F3') {
                 e.preventDefault();
+                e.stopPropagation();
                 if (!isCheckoutOpen && !isHeldModalOpen) {
                     toggleSaleType();
+                    showPosNotice(`Mode switched to ${saleType === 'retail' ? 'WHOLESALE' : 'RETAIL'}`);
                 }
-            } else if (e.key === 'F4') {
+            } else if (k === 'F4' || c === 'F4') {
                 e.preventDefault();
-                if (!isCheckoutOpen && !isHeldModalOpen && cartItems.length > 0) {
+                e.stopPropagation();
+                if (!isCheckoutOpen && !isHeldModalOpen) {
                     handleHoldBill();
                 }
-            } else if (e.key === 'F6') {
+            } else if (k === 'F6' || c === 'F6') {
                 e.preventDefault();
+                e.stopPropagation();
                 if (!isCheckoutOpen) {
                     setIsHeldModalOpen(true);
                 }
-            } else if (e.key === 'F9' || e.key === 'F8') {
-                e.preventDefault();
-                if (!isHeldModalOpen && !isCheckoutOpen && cartItems.length > 0) {
-                    setIsCheckoutOpen(true);
+            } else if (k === 'F9' || k === 'F8' || c === 'F9' || c === 'F8' || (e.ctrlKey && k === 'Enter')) {
+                if (!isHeldModalOpen && !isCheckoutOpen) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openCheckout();
                 }
             }
         };
 
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [cartItems.length, isCheckoutOpen, isHeldModalOpen, toggleSaleType, handleHoldBill]);
+        // Capture phase ensures shortcut runs reliably even when inputs have focus
+        window.addEventListener('keydown', handleKeyDown, true);
+        return () => window.removeEventListener('keydown', handleKeyDown, true);
+    }, [isCheckoutOpen, isHeldModalOpen, saleType, toggleSaleType, handleHoldBill, openCheckout, focusSearchBox, showPosNotice]);
 
     return (
         <div className="flex flex-col h-full bg-orange-50 overflow-hidden text-gray-800 relative">
@@ -124,25 +152,56 @@ function POSDashboard() {
                     <ProductGrid
                         searchInputRef={searchInputRef}
                         scannerEnabled={!isCheckoutOpen && !isHeldModalOpen}
+                        searchFlash={searchFlash}
                     />
                 </div>
 
                 <div className="w-[380px] lg:w-[400px] border-l border-orange-200 bg-white flex flex-col shadow-xl">
                     <Cart
-                        onCheckout={() => setIsCheckoutOpen(true)}
+                        onCheckout={openCheckout}
                         onHoldBill={handleHoldBill}
                     />
                 </div>
             </main>
 
-            {/* Super-fast Keyboard Shortcut Hint Bar */}
-            <div className="bg-white border-t border-orange-200 px-4 py-1.5 text-[11px] text-gray-500 flex flex-wrap items-center gap-x-4 gap-y-1 shrink-0">
-                <span><kbd className="font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded border">F2</kbd> Search / Barcode</span>
-                <span><kbd className="font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded border">F3</kbd> Retail / Wholesale</span>
-                <span><kbd className="font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded border">F4</kbd> Hold Bill</span>
-                <span><kbd className="font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded border">F6</kbd> Recall Held</span>
-                <span><kbd className="font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded border">F9</kbd> Checkout</span>
-                <span><kbd className="font-bold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded border">Esc</kbd> Clear / Close</span>
+            {/* Clickable Keyboard Shortcut Hint Bar */}
+            <div className="bg-white border-t border-orange-200 px-4 py-1.5 text-[11px] text-gray-600 flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                    type="button"
+                    onClick={focusSearchBox}
+                    className="hover:text-orange-600 flex items-center gap-1"
+                >
+                    <kbd className="font-bold text-gray-800 bg-gray-100 px-1.5 py-0.5 rounded border">F2</kbd> Search
+                </button>
+                <button
+                    type="button"
+                    onClick={toggleSaleType}
+                    className="hover:text-orange-600 flex items-center gap-1"
+                >
+                    <kbd className="font-bold text-gray-800 bg-gray-100 px-1.5 py-0.5 rounded border">F3</kbd> Retail/WS
+                </button>
+                <button
+                    type="button"
+                    onClick={handleHoldBill}
+                    className="hover:text-orange-600 flex items-center gap-1"
+                >
+                    <kbd className="font-bold text-gray-800 bg-gray-100 px-1.5 py-0.5 rounded border">F4</kbd> Hold
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setIsHeldModalOpen(true)}
+                    className="hover:text-orange-600 flex items-center gap-1"
+                >
+                    <kbd className="font-bold text-gray-800 bg-gray-100 px-1.5 py-0.5 rounded border">F6</kbd> Recall
+                </button>
+                <button
+                    type="button"
+                    onClick={openCheckout}
+                    className="hover:text-orange-600 flex items-center gap-1 font-semibold"
+                >
+                    <kbd className="font-bold text-orange-700 bg-orange-50 border-orange-200 px-1.5 py-0.5 rounded border">F9</kbd> Checkout
+                </button>
+                <span className="text-gray-400">| Ctrl+K Search • Ctrl+Enter Checkout</span>
             </div>
 
             {isCheckoutOpen && (
@@ -174,7 +233,6 @@ function App() {
                     element={!user ? <Login /> : <Navigate to="/" replace />}
                 />
 
-                {/* Protected Dashboard Routes */}
                 <Route
                     path="/"
                     element={user ? <Layout /> : <Navigate to="/login" replace />}

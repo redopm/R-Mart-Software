@@ -12,13 +12,15 @@ const Vendors = () => {
     
     // Modal states
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [formData, setFormData] = useState({
+    const [editingVendorId, setEditingVendorId] = useState(null);
+    const emptyVendorForm = {
         salutation: '', first_name: '', last_name: '', company_name: '', display_name: '',
         email: '', phone_work: '', phone_mobile: '',
         pan: '', gst_number: '', msme_registered: false,
         currency: 'INR', payment_terms: '', tds_applicable: false,
         website_url: '', address: '', remarks: ''
-    });
+    };
+    const [formData, setFormData] = useState(emptyVendorForm);
 
     const fetchVendors = async () => {
         try {
@@ -44,23 +46,58 @@ const Vendors = () => {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    const openEditVendor = (v) => {
+        setEditingVendorId(v.id);
+        setFormData({
+            salutation: v.salutation || '',
+            first_name: v.first_name || '',
+            last_name: v.last_name || '',
+            company_name: v.company_name || '',
+            display_name: v.display_name || v.name || '',
+            email: v.email || '',
+            phone_work: v.phone_work || '',
+            phone_mobile: v.phone_mobile || v.phone_number || '',
+            pan: v.pan || '',
+            gst_number: v.gst_number || '',
+            msme_registered: Boolean(v.msme_registered),
+            currency: v.currency || 'INR',
+            payment_terms: v.payment_terms || '',
+            tds_applicable: Boolean(v.tds_applicable),
+            website_url: v.website_url || '',
+            address: v.address || '',
+            remarks: v.remarks || '',
+        });
+        setIsModalOpen(true);
+    };
+
+    const handleDeleteVendor = async (v) => {
+        if (!window.confirm(`Delete vendor "${v.display_name || v.name}"?`)) return;
+        try {
+            await api.delete(`/vendors/${v.id}`);
+            fetchVendors();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Cannot delete vendor');
+        }
+    };
+
     const handleSave = async (e) => {
         e.preventDefault();
         try {
-            // Map legacy fields for backend compat
             const payload = {
                 ...formData,
                 name: formData.display_name || formData.company_name || formData.first_name,
                 phone_number: formData.phone_mobile || formData.phone_work
             };
-            await api.post('/vendors/', payload);
-            alert("Vendor added successfully!");
+            if (editingVendorId) {
+                await api.put(`/vendors/${editingVendorId}`, payload);
+                alert("Vendor updated successfully!");
+            } else {
+                await api.post('/vendors/', payload);
+                alert("Vendor added successfully!");
+            }
             setIsModalOpen(false);
-            setFormData({
-                salutation: '', first_name: '', last_name: '', company_name: '', display_name: '',
-                email: '', phone_work: '', phone_mobile: '', pan: '', gst_number: '', msme_registered: false,
-                currency: 'INR', payment_terms: '', tds_applicable: false, website_url: '', address: '', remarks: ''
-            });
+            setEditingVendorId(null);
+            setFormData(emptyVendorForm);
             fetchVendors();
         } catch (error) {
             alert("Error saving vendor: " + (error.response?.data?.detail || "Unknown error"));
@@ -83,7 +120,7 @@ const Vendors = () => {
                     <p className="text-sm text-gray-500 mt-1">Manage suppliers, distributors, and bulk purchasers</p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <button onClick={() => setIsModalOpen(true)} className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white rounded-lg shadow font-bold text-sm hover:bg-indigo-700 transition">
+                    <button onClick={() => { setEditingVendorId(null); setFormData(emptyVendorForm); setIsModalOpen(true); }} className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white rounded-lg shadow font-bold text-sm hover:bg-indigo-700 transition">
                         <Plus size={18} /> New Vendor
                     </button>
                     
@@ -185,8 +222,9 @@ const Vendors = () => {
                                                 {v.msme_registered && <span className="w-max bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold">MSME Verified</span>}
                                             </div>
                                         </td>
-                                        <td className="p-4 text-right">
-                                            <button className="text-indigo-600 hover:text-indigo-800 font-bold text-sm px-3 py-1.5 rounded hover:bg-indigo-50 transition-colors">Edit</button>
+                                        <td className="p-4 text-right space-x-2">
+                                            <button onClick={() => openEditVendor(v)} className="text-indigo-600 hover:text-indigo-800 font-bold text-sm px-3 py-1.5 rounded hover:bg-indigo-50 transition-colors">Edit</button>
+                                            <button onClick={() => handleDeleteVendor(v)} className="text-red-500 hover:text-red-700 font-bold text-sm px-2 py-1.5 rounded hover:bg-red-50 transition-colors">Delete</button>
                                         </td>
                                     </tr>
                                 ))}
@@ -231,7 +269,7 @@ const Vendors = () => {
                 <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
                     <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[90vh] flex flex-col animate-in zoom-in-95">
                         <div className="p-5 border-b bg-indigo-50 flex justify-between items-center shrink-0">
-                            <h2 className="text-xl font-bold text-indigo-900 flex items-center gap-2"><Building className="text-indigo-600"/> Create New Vendor</h2>
+                            <h2 className="text-xl font-bold text-indigo-900 flex items-center gap-2"><Building className="text-indigo-600"/> {editingVendorId ? 'Edit Vendor' : 'Create New Vendor'}</h2>
                             <button onClick={()=>setIsModalOpen(false)} className="text-indigo-300 hover:text-indigo-700 font-bold">✕ ESC</button>
                         </div>
                         

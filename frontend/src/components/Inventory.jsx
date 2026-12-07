@@ -49,6 +49,7 @@ const Inventory = () => {
     const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
     const [isAdjustmentModalOpen, setIsAdjustmentModalOpen] = useState(false);
     const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+    const [editingBatchId, setEditingBatchId] = useState(null);
     const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
     const [labelModalProducts, setLabelModalProducts] = useState(null);
 
@@ -221,8 +222,8 @@ const Inventory = () => {
                 cost_price: parseFloat(productForm.cost_price) || 0,
                 retail_price: parseFloat(productForm.retail_price) || 0,
                 wholesale_price: parseFloat(productForm.wholesale_price) || 0,
-                stock_qty: parseInt(productForm.stock_qty, 10) || 0,
-                min_stock_alert: parseInt(productForm.min_stock_alert, 10) || 5,
+                stock_qty: parseFloat(productForm.stock_qty) || 0,
+                min_stock_alert: parseFloat(productForm.min_stock_alert) || 5,
                 weight: productForm.weight ? parseFloat(productForm.weight) : null,
             };
 
@@ -266,21 +267,59 @@ const Inventory = () => {
         }
     };
 
+    const openCreateBatch = () => {
+        setEditingBatchId(null);
+        setBatchForm({ product_id: '', batch_number: '', mfg_date: '', expiry_date: '', quantity: 1 });
+        setIsBatchModalOpen(true);
+    };
+
+    const openEditBatch = (b) => {
+        setEditingBatchId(b.id);
+        setBatchForm({
+            product_id: String(b.product_id),
+            batch_number: b.batch_number || '',
+            mfg_date: b.mfg_date || '',
+            expiry_date: b.expiry_date || '',
+            quantity: b.quantity ?? 0,
+        });
+        setIsBatchModalOpen(true);
+    };
+
     const saveBatch = async (e) => {
         e.preventDefault();
-        if (!batchForm.product_id) return alert('Select a product');
+        if (!editingBatchId && !batchForm.product_id) return alert('Select a product');
         try {
-            await api.post(`/products/${batchForm.product_id}/batches/`, {
-                batch_number: batchForm.batch_number.trim(),
-                mfg_date: batchForm.mfg_date || null,
-                expiry_date: batchForm.expiry_date || null,
-                quantity: parseInt(batchForm.quantity, 10) || 1,
-            });
+            if (editingBatchId) {
+                await api.put(`/batches/${editingBatchId}`, {
+                    batch_number: batchForm.batch_number.trim(),
+                    mfg_date: batchForm.mfg_date || null,
+                    expiry_date: batchForm.expiry_date || null,
+                    quantity: parseFloat(batchForm.quantity) || 0,
+                });
+            } else {
+                await api.post(`/products/${batchForm.product_id}/batches/`, {
+                    batch_number: batchForm.batch_number.trim(),
+                    mfg_date: batchForm.mfg_date || null,
+                    expiry_date: batchForm.expiry_date || null,
+                    quantity: parseFloat(batchForm.quantity) || 1,
+                });
+            }
             setIsBatchModalOpen(false);
+            setEditingBatchId(null);
             setBatchForm({ product_id: '', batch_number: '', mfg_date: '', expiry_date: '', quantity: 1 });
             fetchAll();
         } catch (err) {
-            alert(err.response?.data?.detail || 'Failed to add batch');
+            alert(err.response?.data?.detail || 'Failed to save batch');
+        }
+    };
+
+    const handleDeleteBatch = async (b) => {
+        if (!window.confirm(`Delete batch "${b.batch_number}" (${b.quantity} units)?`)) return;
+        try {
+            await api.delete(`/batches/${b.id}`);
+            fetchAll();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to delete batch');
         }
     };
 
@@ -389,12 +428,20 @@ const Inventory = () => {
                         </button>
                     )}
                     {activeTab === 'batches' && (
-                        <button
-                            onClick={() => setIsBatchModalOpen(true)}
-                            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg shadow hover:bg-emerald-700 font-bold text-sm"
-                        >
-                            <CalendarClock size={18} /> Add Batch
-                        </button>
+                        <>
+                            <button
+                                onClick={() => setLabelModalProducts(filteredProducts)}
+                                className="flex items-center gap-2 px-3.5 py-2 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg shadow-sm hover:bg-indigo-100 font-bold text-sm"
+                            >
+                                <Barcode size={17} /> Print Barcode Stickers
+                            </button>
+                            <button
+                                onClick={openCreateBatch}
+                                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg shadow hover:bg-emerald-700 font-bold text-sm"
+                            >
+                                <CalendarClock size={18} /> Add Batch
+                            </button>
+                        </>
                     )}
                     {activeTab === 'groups' && (
                         <button
@@ -408,9 +455,9 @@ const Inventory = () => {
                         <>
                             <button
                                 onClick={() => setLabelModalProducts(filteredProducts)}
-                                className="flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg shadow-sm hover:bg-gray-50 font-bold text-sm"
+                                className="flex items-center gap-2 px-3.5 py-2 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg shadow-sm hover:bg-indigo-100 font-bold text-sm"
                             >
-                                <Barcode size={17} /> Print Labels
+                                <Barcode size={17} /> Print Barcode Stickers
                             </button>
                             <button
                                 onClick={openCreateProduct}
@@ -431,6 +478,15 @@ const Inventory = () => {
                         </button>
                         {isActionMenuOpen && (
                             <div className="absolute right-0 mt-2 w-56 bg-white border border-gray-100 rounded-xl shadow-xl z-50 overflow-hidden text-sm">
+                                <button
+                                    onClick={() => {
+                                        setLabelModalProducts(filteredProducts);
+                                        setIsActionMenuOpen(false);
+                                    }}
+                                    className="w-full text-left px-4 py-3 hover:bg-gray-50 flex items-center gap-3 text-indigo-700 font-bold border-b border-gray-50"
+                                >
+                                    <Barcode size={16} className="text-indigo-500" /> Print Barcode Stickers
+                                </button>
                                 <button
                                     onClick={() => {
                                         setIsBulkUploadModalOpen(true);
@@ -567,7 +623,8 @@ const Inventory = () => {
                                             <th className="pb-3">Batch #</th>
                                             <th className="pb-3">MFG Date</th>
                                             <th className="pb-3">Expiry</th>
-                                            <th className="pb-3 text-right pr-4">Qty</th>
+                                            <th className="pb-3 text-right">Qty</th>
+                                            <th className="pb-3 text-right pr-4">Actions</th>
                                         </>
                                     )}
                                     {activeTab === 'groups' && (
@@ -626,10 +683,10 @@ const Inventory = () => {
                                                 <div className="inline-flex items-center gap-2">
                                                     <button
                                                         onClick={() => setLabelModalProducts([p])}
-                                                        className="text-gray-600 hover:text-orange-600 p-1 rounded"
+                                                        className="px-2 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded text-xs font-bold flex items-center gap-1"
                                                         title="Print Barcode Sticker"
                                                     >
-                                                        <Barcode size={16} />
+                                                        <Barcode size={13} /> Labels
                                                     </button>
                                                     <button
                                                         onClick={() => openEditProduct(p)}
@@ -674,12 +731,20 @@ const Inventory = () => {
                                                             </div>
                                                             <div className="text-right">
                                                                 <p className="text-xs font-bold text-gray-800">₹{p.retail_price}</p>
-                                                                <button
-                                                                    onClick={() => openEditProduct(p)}
-                                                                    className="text-xs font-bold text-blue-600 hover:underline mt-0.5"
-                                                                >
-                                                                    Edit
-                                                                </button>
+                                                                <div className="flex items-center gap-2 justify-end mt-0.5">
+                                                                    <button
+                                                                        onClick={() => setLabelModalProducts([p])}
+                                                                        className="text-xs font-bold text-indigo-600 hover:underline"
+                                                                    >
+                                                                        Labels
+                                                                    </button>
+                                                                    <button
+                                                                        onClick={() => openEditProduct(p)}
+                                                                        className="text-xs font-bold text-blue-600 hover:underline"
+                                                                    >
+                                                                        Edit
+                                                                    </button>
+                                                                </div>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -712,7 +777,24 @@ const Inventory = () => {
                                                     '-'
                                                 )}
                                             </td>
-                                            <td className="py-3 text-right pr-4 font-bold text-gray-900">{b.quantity}</td>
+                                            <td className="py-3 text-right font-bold text-gray-900">{b.quantity}</td>
+                                            <td className="py-3 text-right pr-4">
+                                                <div className="inline-flex items-center gap-2">
+                                                    <button
+                                                        onClick={() => openEditBatch(b)}
+                                                        className="text-blue-600 hover:underline text-xs font-bold flex items-center gap-1"
+                                                    >
+                                                        <Edit2 size={14} /> Edit
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDeleteBatch(b)}
+                                                        className="text-red-500 hover:text-red-700 p-1 rounded"
+                                                        title="Delete Batch"
+                                                    >
+                                                        <Trash2 size={15} />
+                                                    </button>
+                                                </div>
+                                            </td>
                                         </tr>
                                     ))}
 
@@ -812,17 +894,18 @@ const Inventory = () => {
                 <div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4">
                     <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-6">
                         <div className="flex justify-between items-center mb-4">
-                            <h2 className="text-lg font-bold">Add Product Batch &amp; Expiry</h2>
-                            <button onClick={() => setIsBatchModalOpen(false)}><X size={20} /></button>
+                            <h2 className="text-lg font-bold">{editingBatchId ? 'Edit Product Batch' : 'Add Product Batch & Expiry'}</h2>
+                            <button onClick={() => { setIsBatchModalOpen(false); setEditingBatchId(null); }}><X size={20} /></button>
                         </div>
                         <form onSubmit={saveBatch} className="space-y-3.5">
                             <div>
                                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Product *</label>
                                 <select
                                     required
+                                    disabled={Boolean(editingBatchId)}
                                     value={batchForm.product_id}
                                     onChange={(e) => setBatchForm({ ...batchForm, product_id: e.target.value })}
-                                    className="w-full border p-2 rounded text-sm"
+                                    className="w-full border p-2 rounded text-sm disabled:bg-gray-100"
                                 >
                                     <option value="">Select Product</option>
                                     {products.map((p) => (
@@ -862,10 +945,11 @@ const Inventory = () => {
                                 </div>
                             </div>
                             <div>
-                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Quantity Added *</label>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Quantity *</label>
                                 <input
                                     type="number"
-                                    min="1"
+                                    step="0.001"
+                                    min="0"
                                     required
                                     value={batchForm.quantity}
                                     onChange={(e) => setBatchForm({ ...batchForm, quantity: e.target.value })}
@@ -873,8 +957,8 @@ const Inventory = () => {
                                 />
                             </div>
                             <div className="pt-2 flex justify-end gap-2">
-                                <button type="button" onClick={() => setIsBatchModalOpen(false)} className="px-4 py-2 bg-gray-100 rounded text-sm font-bold">Cancel</button>
-                                <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded text-sm font-bold">Save Batch</button>
+                                <button type="button" onClick={() => { setIsBatchModalOpen(false); setEditingBatchId(null); }} className="px-4 py-2 bg-gray-100 rounded text-sm font-bold">Cancel</button>
+                                <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded text-sm font-bold">{editingBatchId ? 'Update Batch' : 'Save Batch'}</button>
                             </div>
                         </form>
                     </div>
@@ -1098,11 +1182,11 @@ const Inventory = () => {
                                         <div className="grid grid-cols-2 gap-3">
                                             <div>
                                                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Stock Qty</label>
-                                                <input type="number" value={productForm.stock_qty} onChange={(e) => setProductForm({ ...productForm, stock_qty: e.target.value })} className="w-full border p-2 rounded" />
+                                                <input type="number" step="0.001" value={productForm.stock_qty} onChange={(e) => setProductForm({ ...productForm, stock_qty: e.target.value })} className="w-full border p-2 rounded" />
                                             </div>
                                             <div>
                                                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Min Alert</label>
-                                                <input type="number" value={productForm.min_stock_alert} onChange={(e) => setProductForm({ ...productForm, min_stock_alert: e.target.value })} className="w-full border p-2 rounded" />
+                                                <input type="number" step="0.001" value={productForm.min_stock_alert} onChange={(e) => setProductForm({ ...productForm, min_stock_alert: e.target.value })} className="w-full border p-2 rounded" />
                                             </div>
                                         </div>
                                     </section>

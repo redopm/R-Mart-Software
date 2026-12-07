@@ -9,13 +9,34 @@ import {
     CheckCircle2,
     Save,
     Crown,
+    Scale,
+    Printer,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useWeighingScale } from '../hooks/useWeighingScale';
 import { startYearlySubscriptionCheckout } from '../utils/razorpay';
 
 const BusinessDetails = () => {
     const { shopProfile, refreshShopProfile } = useAuth();
+    const {
+        isSerialSupported,
+        connected: scaleConnected,
+        baudRate,
+        setBaudRate,
+        liveWeightKg,
+        scaleError,
+        connectScale,
+        disconnectScale,
+        tareScale,
+        demoEnabled,
+        setDemoEnabled,
+        demoWeightKg,
+        setDemoWeightKg,
+    } = useWeighingScale();
+    const [defaultThermalMode, setDefaultThermalMode] = useState(
+        () => localStorage.getItem('chhotashop_thermal_mode') || 'thermal'
+    );
 
     // Editable Shop Profile state
     const [profileForm, setProfileForm] = useState({
@@ -361,6 +382,113 @@ const BusinessDetails = () => {
                                         </div>
                                     ))}
                                 </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Hardware: Weighing Scale & Thermal Printer */}
+                    <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 bg-emerald-100 text-emerald-700 rounded-lg flex items-center justify-center">
+                                    <Scale size={20} />
+                                </div>
+                                <div>
+                                    <h2 className="text-lg font-bold text-gray-800">Weighing Scale &amp; Printer</h2>
+                                    <p className="text-xs text-gray-500">Connect USB serial weight scale &amp; pick thermal roll width</p>
+                                </div>
+                            </div>
+                            <span className="text-sm font-black font-mono text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                                {liveWeightKg.toFixed(3)} kg
+                            </span>
+                        </div>
+
+                        {scaleError && (
+                            <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs">
+                                {scaleError}
+                            </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Scale Baud Rate</label>
+                                <select
+                                    value={baudRate}
+                                    onChange={(e) => setBaudRate(parseInt(e.target.value, 10))}
+                                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm"
+                                >
+                                    <option value={4800}>4800</option>
+                                    <option value={9600}>9600 (Default)</option>
+                                    <option value={19200}>19200</option>
+                                    <option value={115200}>115200</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-500 uppercase mb-1 flex items-center gap-1">
+                                    <Printer size={12} /> Default Thermal Paper
+                                </label>
+                                <select
+                                    value={defaultThermalMode}
+                                    onChange={(e) => {
+                                        setDefaultThermalMode(e.target.value);
+                                        localStorage.setItem('chhotashop_thermal_mode', e.target.value);
+                                    }}
+                                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm"
+                                >
+                                    <option value="thermal">80mm Standard Roll</option>
+                                    <option value="thermal58">58mm Compact Bluetooth Roll</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                            {scaleConnected ? (
+                                <button
+                                    type="button"
+                                    onClick={disconnectScale}
+                                    className="px-4 py-2 bg-red-50 text-red-700 border border-red-200 rounded-lg text-xs font-bold"
+                                >
+                                    Disconnect USB Scale
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => connectScale(baudRate)}
+                                    disabled={!isSerialSupported}
+                                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white rounded-lg text-xs font-bold"
+                                >
+                                    Connect USB Scale (Web Serial)
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={tareScale}
+                                className="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold"
+                            >
+                                Tare (0)
+                            </button>
+                            <label className="flex items-center gap-2 text-xs font-bold text-gray-700 ml-auto cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={demoEnabled}
+                                    onChange={(e) => setDemoEnabled(e.target.checked)}
+                                    className="accent-emerald-600"
+                                />
+                                Test Mode
+                            </label>
+                        </div>
+
+                        {demoEnabled && (
+                            <div className="flex items-center gap-2 text-xs">
+                                <span className="font-bold text-gray-600">Simulated Weight (kg):</span>
+                                <input
+                                    type="number"
+                                    step="0.05"
+                                    min="0"
+                                    value={demoWeightKg}
+                                    onChange={(e) => setDemoWeightKg(e.target.value)}
+                                    className="w-28 border rounded px-2.5 py-1 font-bold"
+                                />
                             </div>
                         )}
                     </div>

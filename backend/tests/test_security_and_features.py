@@ -491,6 +491,67 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertGreaterEqual(len(logs_owner), 4)
             self.assertEqual(len(logs_other), 0)
 
+    def test_05_batch_edit_delete_vendor_and_decimal_weight(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_a = self._auth_header("uF", "weightshop@test.com")
+            hdr_b = self._auth_header("uG", "othershop@test.com")
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_a).status_code, 200)
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_b).status_code, 200)
+
+            # Loose kg product (initial stock 10.0 kg)
+            sugar = self.client.post(
+                "/api/products/",
+                headers=hdr_a,
+                json={"name": "Loose Sugar", "unit": "kg", "retail_price": 44.0, "wholesale_price": 40.0, "stock_qty": 10.0},
+            ).json()
+
+            # Add batch of 5.5 kg -> stock becomes 15.5 kg
+            batch = self.client.post(
+                f"/api/products/{sugar['id']}/batches/",
+                headers=hdr_a,
+                json={"batch_number": "SUG-01", "expiry_date": "2027-06-30", "quantity": 5.5},
+            )
+            self.assertEqual(batch.status_code, 200)
+            batch_id = batch.json()["id"]
+            self.assertEqual(self.client.get(f"/api/products/{sugar['id']}", headers=hdr_a).json()["stock_qty"], 15.5)
+
+            # Edit batch quantity 5.5 -> 8.0 -> stock becomes 18.0 kg
+            upd_batch = self.client.put(
+                f"/api/batches/{batch_id}",
+                headers=hdr_a,
+                json={"batch_number": "SUG-01-REV", "quantity": 8.0},
+            )
+            self.assertEqual(upd_batch.status_code, 200)
+            self.assertEqual(upd_batch.json()["batch_number"], "SUG-01-REV")
+            self.assertEqual(self.client.get(f"/api/products/{sugar['id']}", headers=hdr_a).json()["stock_qty"], 18.0)
+
+            # Cross-tenant batch edit/delete rejected with 404
+            self.assertEqual(self.client.put(f"/api/batches/{batch_id}", headers=hdr_b, json={"quantity": 1.0}).status_code, 404)
+            self.assertEqual(self.client.delete(f"/api/batches/{batch_id}", headers=hdr_b).status_code, 404)
+
+            # Loose decimal sale: 1.25 kg * ₹44 = ₹55.0 -> stock becomes 16.75 kg
+            sale_res = self.client.post(
+                "/api/sales/",
+                headers=hdr_a,
+                json={"sale_type": "retail", "payment_mode": "Cash", "items": [{"product_id": sugar["id"], "quantity": 1.25}]},
+            )
+            self.assertEqual(sale_res.status_code, 200)
+            self.assertEqual(sale_res.json()["final_amount"], 55.0)
+            self.assertEqual(self.client.get(f"/api/products/{sugar['id']}", headers=hdr_a).json()["stock_qty"], 16.75)
+
+            # Delete batch (remaining batch qty 6.75) -> stock becomes 10.0 kg
+            del_batch = self.client.delete(f"/api/batches/{batch_id}", headers=hdr_a)
+            self.assertEqual(del_batch.status_code, 200)
+            self.assertEqual(self.client.get(f"/api/products/{sugar['id']}", headers=hdr_a).json()["stock_qty"], 10.0)
+
+            # Vendor Edit & Delete
+            ven = self.client.post("/api/vendors/", headers=hdr_a, json={"name": "Old Vendor", "display_name": "Old Vendor"}).json()
+            upd_ven = self.client.put(f"/api/vendors/{ven['id']}", headers=hdr_a, json={"name": "New Vendor", "display_name": "New Vendor"})
+            self.assertEqual(upd_ven.status_code, 200)
+            self.assertEqual(upd_ven.json()["display_name"], "New Vendor")
+            self.assertEqual(self.client.delete(f"/api/vendors/{ven['id']}", headers=hdr_b).status_code, 404)
+            self.assertEqual(self.client.delete(f"/api/vendors/{ven['id']}", headers=hdr_a).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

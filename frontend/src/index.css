@@ -56,6 +56,12 @@
     background: #ffffff !important;
   }
 
+  body[data-print-mode="thermal58"] #printable-invoice-area {
+    width: 54mm !important;
+    padding: 1.5mm !important;
+    font-size: 9.5px !important;
+  }
+
   body[data-print-mode="thermal"] #printable-invoice-area {
     width: 76mm !important;
     padding: 2mm !important;

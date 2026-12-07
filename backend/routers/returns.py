@@ -90,7 +90,7 @@ def process_return(
         db.add(db_item)
 
         if item.restock:
-            product.stock_qty += item.quantity_returned
+            product.stock_qty = round(float(product.stock_qty or 0.0) + float(item.quantity_returned), 3)
 
     if ret.refund_mode == "Store Credit" and customer:
         customer.store_credit_balance = round((customer.store_credit_balance or 0.0) + total_refund, 2)

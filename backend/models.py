@@ -233,8 +233,8 @@ class Product(Base):
     retail_price = Column(Float, default=0.0)
     wholesale_price = Column(Float, default=0.0)
 
-    stock_qty = Column(Integer, default=0)
-    min_stock_alert = Column(Integer, default=5)
+    stock_qty = Column(Float, default=0.0)
+    min_stock_alert = Column(Float, default=5.0)
 
     weight = Column(Float, nullable=True)
     dimensions = Column(String, nullable=True)
@@ -430,7 +430,7 @@ class Batch(Base):
     batch_number = Column(String, index=True)
     mfg_date = Column(Date, nullable=True)
     expiry_date = Column(Date, nullable=True)
-    quantity = Column(Integer, default=0)
+    quantity = Column(Float, default=0.0)
 
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -473,7 +473,7 @@ class SaleItem(Base):
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     batch_id = Column(Integer, ForeignKey("batches.id"), nullable=True)
 
-    quantity = Column(Integer, nullable=False)
+    quantity = Column(Float, nullable=False)
     price_used = Column(Float, nullable=False)
 
     sale = relationship("Sale", back_populates="items")
@@ -621,7 +621,7 @@ class HeldBillItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     held_bill_id = Column(Integer, ForeignKey("held_bills.id"))
     product_id = Column(Integer, ForeignKey("products.id"))
-    quantity = Column(Integer, default=1)
+    quantity = Column(Float, default=1.0)
 
     held_bill = relationship("HeldBill", back_populates="items")
     product = relationship("Product")
@@ -675,7 +675,7 @@ class ReturnItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     return_id = Column(Integer, ForeignKey("returns.id"))
     product_id = Column(Integer, ForeignKey("products.id"))
-    quantity_returned = Column(Integer, default=1)
+    quantity_returned = Column(Float, default=1.0)
     price_per_unit = Column(Float, default=0.0)
     restock = Column(Boolean, default=True)
 

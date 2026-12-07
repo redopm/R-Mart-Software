@@ -1,23 +1,35 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../services/api';
-import { Search, Plus, Barcode, WifiOff } from 'lucide-react';
+import { Search, Plus, Barcode, WifiOff, Scale } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import useBarcodeScanner, { playBeep } from '../hooks/useBarcodeScanner';
+import { useWeighingScale } from '../hooks/useWeighingScale';
 import { cacheProducts, getCachedProducts } from '../utils/offlineStore';
 
-const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => {
+const WEIGHABLE_UNITS = new Set(['kg', 'gram', 'ltr']);
+
+const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searchFlash = 0 }) => {
     const [products, setProducts] = useState([]);
     const [allCached, setAllCached] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [loading, setLoading] = useState(true);
     const [isOfflineData, setIsOfflineData] = useState(false);
     const [scanToast, setScanToast] = useState('');
+    const [isFlashing, setIsFlashing] = useState(false);
     const internalRef = useRef(null);
     const searchInputRef = externalRef || internalRef;
     const debounceRef = useRef(null);
     const toastTimeoutRef = useRef(null);
 
     const { addToCart, saleType } = useCart();
+    const { active: scaleActive, liveWeightKg } = useWeighingScale();
+
+    useEffect(() => {
+        if (!searchFlash) return;
+        setIsFlashing(true);
+        const t = setTimeout(() => setIsFlashing(false), 600);
+        return () => clearTimeout(t);
+    }, [searchFlash]);
 
     const showToast = useCallback((msg) => {
         setScanToast(msg);
@@ -27,11 +39,20 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => 
 
     const addProductWithFeedback = useCallback(
         (product) => {
-            addToCart(product);
+            const unit = (product.unit || 'pcs').toLowerCase();
+            let qtyToAdd = 1;
+            if (scaleActive && liveWeightKg > 0 && WEIGHABLE_UNITS.has(unit)) {
+                qtyToAdd = unit === 'gram' ? Math.round(liveWeightKg * 1000) : liveWeightKg;
+            }
+            addToCart(product, qtyToAdd);
             playBeep();
-            showToast(`Added: ${product.name}`);
+            showToast(
+                qtyToAdd !== 1
+                    ? `Added: ${qtyToAdd} ${unit} ${product.name}`
+                    : `Added: ${product.name}`
+            );
         },
-        [addToCart, showToast]
+        [addToCart, showToast, scaleActive, liveWeightKg]
     );
 
     const filterLocalProducts = useCallback((list, query) => {
@@ -56,7 +77,7 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => 
                     setAllCached(list);
                     cacheProducts(list);
                 }
-            } catch (error) {
+            } catch {
                 const cached = await getCachedProducts();
                 setAllCached(cached);
                 setProducts(filterLocalProducts(cached, query));
@@ -86,7 +107,6 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => 
             const clean = (barcode || '').trim();
             if (!clean) return;
 
-            // Check local cache first for 0ms instant POS scan
             const localMatch = [...products, ...allCached].find(
                 (p) => p.barcode === clean || p.sku === clean
             );
@@ -150,9 +170,8 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => 
 
     return (
         <div className="flex flex-col h-full bg-white rounded-xl shadow-sm border border-orange-100 overflow-hidden relative">
-            {/* Scan Toast */}
             {scanToast && (
-                <div className="absolute top-20 right-4 z-20 bg-gray-900 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow-lg animate-in fade-in">
+                <div className="absolute top-20 right-4 z-20 bg-gray-900 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow-lg">
                     {scanToast}
                 </div>
             )}
@@ -165,11 +184,13 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => 
                         ref={searchInputRef}
                         data-pos-search="true"
                         type="text"
-                        placeholder="Scan Barcode or Search Product (F2 / F1) • Enter to Add"
+                        placeholder="Scan Barcode or Search Product (F2 / Ctrl+K) • Enter to Add"
                         value={searchQuery}
                         onChange={handleSearch}
                         onKeyDown={handleSearchKeyDown}
-                        className="w-full pl-10 pr-10 py-3 bg-white border border-orange-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent text-gray-800 font-medium shadow-sm"
+                        className={`w-full pl-10 pr-10 py-3 bg-white border rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-800 font-medium shadow-sm transition-all ${
+                            isFlashing ? 'border-orange-500 ring-4 ring-orange-300' : 'border-orange-200'
+                        }`}
                     />
                     <Barcode className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                 </div>
@@ -191,6 +212,8 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => 
                         {products.map((product) => {
                             const price = saleType === 'wholesale' ? product.wholesale_price : product.retail_price;
                             const isLowStock = product.stock_qty <= (product.min_stock_alert ?? 5);
+                            const unit = (product.unit || 'pcs').toLowerCase();
+                            const isWeighable = WEIGHABLE_UNITS.has(unit);
 
                             return (
                                 <div
@@ -206,7 +229,8 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => 
 
                                     <div>
                                         <div className="flex items-center justify-between gap-1 mb-1.5">
-                                            <span className="text-[11px] font-semibold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-md">
+                                            <span className="text-[11px] font-semibold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-md flex items-center gap-1">
+                                                {isWeighable && <Scale size={11} />}
                                                 {product.brand || product.unit || 'Item'}
                                             </span>
                                             {product.gst_rate !== undefined && (
@@ -224,13 +248,16 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true }) => 
                                     </div>
 
                                     <div className="flex justify-between items-end mt-1">
-                                        <span className="text-lg font-black text-gray-900">₹{Number(price || 0).toFixed(2)}</span>
+                                        <span className="text-lg font-black text-gray-900">
+                                            ₹{Number(price || 0).toFixed(2)}
+                                            <span className="text-[10px] font-normal text-gray-400">/{unit}</span>
+                                        </span>
                                         <div
                                             className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
                                                 isLowStock ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'
                                             }`}
                                         >
-                                            {product.stock_qty} left
+                                            {product.stock_qty} {unit}
                                         </div>
                                     </div>
                                 </div>

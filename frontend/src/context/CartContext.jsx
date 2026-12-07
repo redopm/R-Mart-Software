@@ -8,6 +8,12 @@ export const useCart = () => useContext(CartContext);
 
 const CART_STORAGE_KEY = 'chhotashop_active_cart_v1';
 
+function roundQty(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.round(n * 1000) / 1000;
+}
+
 export function resolveItemUnitPrice(item, saleType, priceLists = []) {
     if (item.override_price !== undefined && item.override_price !== null && item.override_price !== '') {
         return { price: Number(item.override_price), tierName: 'Custom' };
@@ -42,9 +48,7 @@ export const CartProvider = ({ children }) => {
         try {
             const res = await api.get('/price-lists/');
             setPriceLists(res.data || []);
-        } catch {
-            // Keep existing/empty offline
-        }
+        } catch {}
     }, [user]);
 
     useEffect(() => {
@@ -57,16 +61,19 @@ export const CartProvider = ({ children }) => {
         } catch {}
     }, [cartItems]);
 
-    const addToCart = (product) => {
+    const addToCart = (product, qty = 1) => {
         if (!product || !product.id) return;
+        const addQty = roundQty(qty) || 1;
         setCartItems((prev) => {
             const existing = prev.find((item) => item.product_id === product.id);
             if (existing) {
                 return prev.map((item) =>
-                    item.product_id === product.id ? { ...item, quantity: item.quantity + 1 } : item
+                    item.product_id === product.id
+                        ? { ...item, quantity: roundQty(item.quantity + addQty) }
+                        : item
                 );
             }
-            return [...prev, { ...product, product_id: product.id, quantity: 1 }];
+            return [...prev, { ...product, product_id: product.id, quantity: addQty }];
         });
     };
 
@@ -78,7 +85,7 @@ export const CartProvider = ({ children }) => {
         setCartItems((prev) =>
             prev.map((item) => {
                 if (item.product_id === productId) {
-                    const newQty = item.quantity + delta;
+                    const newQty = roundQty(item.quantity + delta);
                     return newQty > 0 ? { ...item, quantity: newQty } : item;
                 }
                 return item;
@@ -86,11 +93,17 @@ export const CartProvider = ({ children }) => {
         );
     };
 
+    const setItemQuantity = (productId, exactQty) => {
+        const parsed = roundQty(exactQty);
+        if (parsed <= 0) return;
+        setCartItems((prev) =>
+            prev.map((item) => (item.product_id === productId ? { ...item, quantity: parsed } : item))
+        );
+    };
+
     const setItemOverridePrice = (productId, price) => {
         setCartItems((prev) =>
-            prev.map((item) =>
-                item.product_id === productId ? { ...item, override_price: price } : item
-            )
+            prev.map((item) => (item.product_id === productId ? { ...item, override_price: price } : item))
         );
     };
 
@@ -104,7 +117,7 @@ export const CartProvider = ({ children }) => {
                 ...prod,
                 id: prod.id || it.product_id,
                 product_id: it.product_id || prod.id,
-                quantity: it.quantity || 1,
+                quantity: roundQty(it.quantity) || 1,
             };
         });
         setCartItems(normalized);
@@ -136,6 +149,7 @@ export const CartProvider = ({ children }) => {
                 addToCart,
                 removeFromCart,
                 updateQuantity,
+                setItemQuantity,
                 setItemOverridePrice,
                 clearCart,
                 setCartFromHeldBill,

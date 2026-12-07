@@ -125,14 +125,14 @@ def create_sale(
                 if not child:
                     continue
 
-                req_qty = comp.quantity * item.quantity
-                if child.stock_qty < req_qty:
+                req_qty = round(comp.quantity * item.quantity, 3)
+                if float(child.stock_qty or 0.0) + 1e-6 < req_qty:
                     raise HTTPException(
                         status_code=400,
                         detail=f"Insufficient stock of component '{child.name}' for bundle '{product.name}'. Needed: {req_qty}, Available: {child.stock_qty}",
                     )
 
-                child.stock_qty -= req_qty
+                child.stock_qty = round(float(child.stock_qty or 0.0) - req_qty, 3)
 
                 child_batches = (
                     db.query(models.Batch)
@@ -148,12 +148,12 @@ def create_sale(
                 if child_batches:
                     rem_qty = req_qty
                     for cb in child_batches:
-                        if rem_qty <= 0:
+                        if rem_qty <= 1e-6:
                             break
-                        deduct = min(cb.quantity, rem_qty)
-                        cb.quantity -= deduct
-                        rem_qty -= deduct
-                    if rem_qty > 0:
+                        deduct = round(min(float(cb.quantity), rem_qty), 3)
+                        cb.quantity = round(float(cb.quantity) - deduct, 3)
+                        rem_qty = round(rem_qty - deduct, 3)
+                    if rem_qty > 1e-6:
                         raise HTTPException(status_code=400, detail=f"Batch tracking mismatch for '{child.name}'.")
 
             db_item = models.SaleItem(
@@ -166,13 +166,13 @@ def create_sale(
             db.add(db_item)
 
         else:
-            if product.stock_qty < item.quantity:
+            if float(product.stock_qty or 0.0) + 1e-6 < float(item.quantity):
                 raise HTTPException(
                     status_code=400,
                     detail=f"Insufficient stock for {product.name}. Available: {product.stock_qty}",
                 )
 
-            product.stock_qty -= item.quantity
+            product.stock_qty = round(float(product.stock_qty or 0.0) - float(item.quantity), 3)
 
             if item.batch_id:
                 batch = (
@@ -184,9 +184,9 @@ def create_sale(
                     )
                     .first()
                 )
-                if not batch or batch.quantity < item.quantity:
+                if not batch or float(batch.quantity) + 1e-6 < float(item.quantity):
                     raise HTTPException(status_code=400, detail=f"Insufficient stock in selected batch for {product.name}")
-                batch.quantity -= item.quantity
+                batch.quantity = round(float(batch.quantity) - float(item.quantity), 3)
 
                 db_item = models.SaleItem(
                     sale_id=db_sale.id,
@@ -209,13 +209,13 @@ def create_sale(
                 )
 
                 if batches:
-                    remaining_qty = item.quantity
+                    remaining_qty = round(float(item.quantity), 3)
                     for batch in batches:
-                        if remaining_qty <= 0:
+                        if remaining_qty <= 1e-6:
                             break
-                        deduct = min(batch.quantity, remaining_qty)
-                        batch.quantity -= deduct
-                        remaining_qty -= deduct
+                        deduct = round(min(float(batch.quantity), remaining_qty), 3)
+                        batch.quantity = round(float(batch.quantity) - deduct, 3)
+                        remaining_qty = round(remaining_qty - deduct, 3)
 
                         db_item = models.SaleItem(
                             sale_id=db_sale.id,
@@ -226,7 +226,7 @@ def create_sale(
                         )
                         db.add(db_item)
 
-                    if remaining_qty > 0:
+                    if remaining_qty > 1e-6:
                         raise HTTPException(
                             status_code=400,
                             detail=f"Batch stock mismatch. Could not fulfill {remaining_qty} units of {product.name} from batches.",

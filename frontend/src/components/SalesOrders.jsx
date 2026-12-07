@@ -43,7 +43,12 @@ const SalesOrders = () => {
         e.preventDefault();
         if (soForm.items.some(i => !i.product_id)) return alert("Select products for all lines");
         try {
-            await api.post('/sales-orders/', { ...soForm, customer_id: soForm.customer_id ? parseInt(soForm.customer_id) : null, discount_percent: parseFloat(soForm.discount_percent) || 0 });
+            await api.post('/sales-orders/', {
+                ...soForm,
+                customer_id: soForm.customer_id ? parseInt(soForm.customer_id, 10) : null,
+                shipment_date: soForm.shipment_date || null,
+                discount_percent: parseFloat(soForm.discount_percent) || 0,
+            });
             alert("Sales Order created!");
             setIsCreateOpen(false);
             setSoForm({ customer_id: '', shipment_date: '', delivery_method: '', discount_percent: 0, notes: '', items: [{ product_id: '', quantity_ordered: 1, unit_price: 0, amount: 0 }] });

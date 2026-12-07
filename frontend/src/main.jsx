@@ -4,6 +4,7 @@ import App from './App.jsx';
 import './index.css';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
+import { WeighingScaleProvider } from './hooks/useWeighingScale';
 import { registerSW } from 'virtual:pwa-register';
 
 registerSW({ immediate: true });
@@ -11,9 +12,11 @@ registerSW({ immediate: true });
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <AuthProvider>
-      <CartProvider>
-        <App />
-      </CartProvider>
+      <WeighingScaleProvider>
+        <CartProvider>
+          <App />
+        </CartProvider>
+      </WeighingScaleProvider>
     </AuthProvider>
   </React.StrictMode>,
 );

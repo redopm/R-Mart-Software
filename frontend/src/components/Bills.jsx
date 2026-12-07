@@ -63,7 +63,19 @@ const Bills = () => {
             if (!billForm.vendor_id) return alert("Select a vendor");
             if (billForm.items.some(i => !i.product_id)) return alert("Select products for all lines");
 
-            await api.post('/bills/', billForm);
+            await api.post('/bills/', {
+                ...billForm,
+                vendor_id: parseInt(billForm.vendor_id, 10),
+                po_id: billForm.po_id ? parseInt(billForm.po_id, 10) : null,
+                due_date: billForm.due_date || null,
+                items: billForm.items.map((i) => ({
+                    ...i,
+                    product_id: parseInt(i.product_id, 10),
+                    quantity: parseInt(i.quantity, 10) || 1,
+                    rate: parseFloat(i.rate) || 0,
+                    amount: parseFloat(i.amount) || 0,
+                })),
+            });
             alert("Bill recorded successfully!");
             setIsCreateOpen(false);
             setBillForm({ vendor_id: '', po_id: '', bill_date: new Date().toISOString().split('T')[0], due_date: '', items: [{ product_id: '', quantity: 1, rate: 0, amount: 0 }] });
