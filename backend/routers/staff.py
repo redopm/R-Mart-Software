@@ -1,5 +1,6 @@
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
+from firebase_admin import auth as firebase_auth
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 import models
@@ -9,6 +10,31 @@ from auth import require_admin
 from utils.audit import log_activity
 
 router = APIRouter(prefix="/api/staff", tags=["Staff & Activity Logs"])
+
+
+def _provision_firebase_password(email: str, password: str, display_name: Optional[str] = None) -> None:
+    """Create or update Firebase Auth password for a staff login without storing passwords locally."""
+    clean_pw = (password or "").strip()
+    if len(clean_pw) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters long.")
+    try:
+        firebase_auth.create_user(
+            email=email,
+            password=clean_pw,
+            display_name=display_name or email.split("@")[0],
+        )
+    except firebase_auth.EmailAlreadyExistsError:
+        try:
+            fb_user = firebase_auth.get_user_by_email(email)
+            firebase_auth.update_user(
+                fb_user.uid,
+                password=clean_pw,
+                display_name=display_name or fb_user.display_name,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Could not set Firebase login password: {str(exc)}")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not set Firebase login password: {str(exc)}")
 
 
 @router.get("/", response_model=List[schemas.StaffResponse])
@@ -40,6 +66,12 @@ def invite_staff(
             raise HTTPException(status_code=400, detail="This user is already in your shop staff list.")
         raise HTTPException(status_code=400, detail="This email already belongs to another shop.")
 
+    firebase_provisioned = False
+    clean_pw = (req.password or "").strip()
+    if clean_pw:
+        _provision_firebase_password(email, clean_pw, req.display_name)
+        firebase_provisioned = True
+
     staff_user = models.User(
         username=email,
         display_name=req.display_name or email.split("@")[0],
@@ -61,7 +93,60 @@ def invite_staff(
     )
     db.commit()
     db.refresh(staff_user)
-    return staff_user
+    return schemas.StaffResponse(
+        id=staff_user.id,
+        username=staff_user.username,
+        display_name=staff_user.display_name,
+        role=staff_user.role,
+        is_active=staff_user.is_active,
+        firebase_provisioned=firebase_provisioned,
+    )
+
+
+@router.post("/{user_id}/set-password")
+def set_staff_password(
+    user_id: int,
+    req: schemas.StaffSetPasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    target = (
+        db.query(models.User)
+        .filter(models.User.id == user_id, models.User.shop_id == current_user.shop_id)
+        .first()
+    )
+    if not target:
+        raise HTTPException(status_code=404, detail="Staff member not found")
+
+    clean_pw = (req.password or "").strip()
+    if len(clean_pw) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters long.")
+
+    try:
+        fb_user = firebase_auth.get_user_by_email(target.username)
+        firebase_auth.update_user(fb_user.uid, password=clean_pw)
+    except firebase_auth.UserNotFoundError:
+        try:
+            firebase_auth.create_user(
+                email=target.username,
+                password=clean_pw,
+                display_name=target.display_name or target.username.split("@")[0],
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Could not create Firebase login: {str(exc)}")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not update Firebase login password: {str(exc)}")
+
+    log_activity(
+        db,
+        current_user,
+        "STAFF_PASSWORD_SET",
+        "User",
+        target.id,
+        f"Set/reset login password for {target.username}",
+    )
+    db.commit()
+    return {"status": "ok", "email": target.username, "message": "Login password updated successfully."}
 
 
 @router.patch("/{user_id}", response_model=schemas.StaffResponse)

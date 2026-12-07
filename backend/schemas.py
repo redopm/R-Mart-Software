@@ -907,6 +907,11 @@ class StaffCreate(BaseModel):
     email: str
     display_name: Optional[str] = None
     role: UserRole = UserRole.CASHIER
+    password: Optional[str] = None
+
+
+class StaffSetPasswordRequest(BaseModel):
+    password: str
 
 
 class StaffUpdate(BaseModel):
@@ -921,6 +926,7 @@ class StaffResponse(BaseModel):
     display_name: Optional[str] = None
     role: UserRole
     is_active: bool = True
+    firebase_provisioned: bool = False
 
     class Config:
         from_attributes = True

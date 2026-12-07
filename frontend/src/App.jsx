@@ -6,6 +6,7 @@ import Cart from './components/Cart';
 import CheckoutModal from './components/CheckoutModal';
 import HeldBillsModal, { getHeldBillsCount, holdCurrentCart } from './components/HeldBillsModal';
 import Login from './components/Login';
+import LandingPage from './components/LandingPage';
 import Layout from './components/Layout';
 import SalesHistory from './components/SalesHistory';
 import Payments from './components/Payments';
@@ -247,29 +248,35 @@ function App() {
 
                 <Route
                     path="/"
-                    element={user ? <Layout /> : <Navigate to="/login" replace />}
+                    element={user ? <Layout /> : <LandingPage />}
                 >
-                    <Route index element={<RoleGuard allowed={['admin', 'cashier']}><POSDashboard /></RoleGuard>} />
-                    <Route path="inventory" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Inventory /></RoleGuard>} />
-                    <Route path="purchases" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Purchases /></RoleGuard>} />
-                    <Route path="vendors" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Vendors /></RoleGuard>} />
-                    <Route path="bills" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Bills /></RoleGuard>} />
-                    <Route path="payments-made" element={<RoleGuard allowed={['admin', 'inventory_manager']}><PaymentsMade /></RoleGuard>} />
-                    <Route path="vendor-credits" element={<RoleGuard allowed={['admin', 'inventory_manager']}><VendorCredits /></RoleGuard>} />
-                    <Route path="price-lists" element={<RoleGuard allowed={['admin', 'inventory_manager']}><PriceLists /></RoleGuard>} />
-                    <Route path="sales-orders" element={<RoleGuard allowed={['admin', 'inventory_manager']}><SalesOrders /></RoleGuard>} />
-                    <Route path="picklists" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Picklists /></RoleGuard>} />
-                    <Route path="sales" element={<RoleGuard allowed={['admin', 'cashier']}><SalesHistory /></RoleGuard>} />
-                    <Route path="sessions" element={<RoleGuard allowed={['admin', 'cashier']}><CashSessions /></RoleGuard>} />
-                    <Route path="payments" element={<RoleGuard allowed={['admin', 'cashier']}><Payments /></RoleGuard>} />
-                    <Route path="reports" element={<RoleGuard allowed={['admin']}><Reports /></RoleGuard>} />
-                    <Route path="returns" element={<RoleGuard allowed={['admin', 'cashier']}><Returns /></RoleGuard>} />
-                    <Route path="expenses" element={<RoleGuard allowed={['admin']}><Expenses /></RoleGuard>} />
-                    <Route path="staff" element={<RoleGuard allowed={['admin']}><StaffAndLogs /></RoleGuard>} />
-                    <Route path="dashboard" element={<RoleGuard allowed={['admin']}><Dashboard /></RoleGuard>} />
-                    <Route path="getting-started" element={<RoleGuard allowed={['admin']}><GettingStarted /></RoleGuard>} />
-                    <Route path="business" element={<RoleGuard allowed={['admin']}><BusinessDetails /></RoleGuard>} />
+                    {user && (
+                        <>
+                            <Route index element={<RoleGuard allowed={['admin', 'cashier']}><POSDashboard /></RoleGuard>} />
+                            <Route path="inventory" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Inventory /></RoleGuard>} />
+                            <Route path="purchases" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Purchases /></RoleGuard>} />
+                            <Route path="vendors" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Vendors /></RoleGuard>} />
+                            <Route path="bills" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Bills /></RoleGuard>} />
+                            <Route path="payments-made" element={<RoleGuard allowed={['admin', 'inventory_manager']}><PaymentsMade /></RoleGuard>} />
+                            <Route path="vendor-credits" element={<RoleGuard allowed={['admin', 'inventory_manager']}><VendorCredits /></RoleGuard>} />
+                            <Route path="price-lists" element={<RoleGuard allowed={['admin', 'inventory_manager']}><PriceLists /></RoleGuard>} />
+                            <Route path="sales-orders" element={<RoleGuard allowed={['admin', 'inventory_manager']}><SalesOrders /></RoleGuard>} />
+                            <Route path="picklists" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Picklists /></RoleGuard>} />
+                            <Route path="sales" element={<RoleGuard allowed={['admin', 'cashier']}><SalesHistory /></RoleGuard>} />
+                            <Route path="sessions" element={<RoleGuard allowed={['admin', 'cashier']}><CashSessions /></RoleGuard>} />
+                            <Route path="payments" element={<RoleGuard allowed={['admin', 'cashier']}><Payments /></RoleGuard>} />
+                            <Route path="reports" element={<RoleGuard allowed={['admin']}><Reports /></RoleGuard>} />
+                            <Route path="returns" element={<RoleGuard allowed={['admin', 'cashier']}><Returns /></RoleGuard>} />
+                            <Route path="expenses" element={<RoleGuard allowed={['admin']}><Expenses /></RoleGuard>} />
+                            <Route path="staff" element={<RoleGuard allowed={['admin']}><StaffAndLogs /></RoleGuard>} />
+                            <Route path="dashboard" element={<RoleGuard allowed={['admin']}><Dashboard /></RoleGuard>} />
+                            <Route path="getting-started" element={<RoleGuard allowed={['admin']}><GettingStarted /></RoleGuard>} />
+                            <Route path="business" element={<RoleGuard allowed={['admin']}><BusinessDetails /></RoleGuard>} />
+                        </>
+                    )}
                 </Route>
+
+                <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />
             </Routes>
         </BrowserRouter>
     );

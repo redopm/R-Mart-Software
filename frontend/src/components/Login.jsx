@@ -1,9 +1,19 @@
-import React, { useState } from 'react';
-import { Store, Lock, User, Building2, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Store, Lock, User, Building2, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const Login = () => {
-    const [mode, setMode] = useState('login'); // 'login' | 'signup'
+    const [searchParams] = useSearchParams();
+    const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'login';
+    const [mode, setMode] = useState(initialMode); // 'login' | 'signup'
+
+    useEffect(() => {
+        const paramMode = searchParams.get('mode');
+        if (paramMode === 'signup' || paramMode === 'login') {
+            setMode(paramMode);
+        }
+    }, [searchParams]);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [shopName, setShopName] = useState('');
@@ -46,6 +56,15 @@ const Login = () => {
 
     return (
         <div className="min-h-screen bg-orange-50 flex flex-col justify-center items-center p-4">
+            <div className="max-w-md w-full mb-3 flex items-center justify-between">
+                <Link
+                    to="/"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-800 hover:text-orange-600 bg-white/80 px-3 py-1.5 rounded-lg border border-orange-200 transition"
+                >
+                    <ArrowLeft size={14} /> Back to Home
+                </Link>
+                <span className="text-[11px] font-semibold text-orange-700">pos.ikkish.in</span>
+            </div>
             <div className="max-w-md w-full bg-white rounded-2xl shadow-xl overflow-hidden border border-orange-100">
                 <div className="bg-orange-500 p-6 text-center">
                     <div className="mx-auto bg-white w-16 h-16 rounded-full flex items-center justify-center mb-3 shadow-sm">
@@ -170,6 +189,13 @@ const Login = () => {
                                 : 'Login'}
                         </button>
                     </form>
+
+                    {mode === 'login' && (
+                        <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 leading-relaxed">
+                            <b>Cashier / Inventory Staff?</b> Use the <b>Email &amp; Password</b> created by your Shop Admin under{' '}
+                            <b>Staff RBAC</b>. (Use <i>Create New Shop</i> tab only for opening a brand new store.)
+                        </div>
+                    )}
                 </div>
             </div>
 

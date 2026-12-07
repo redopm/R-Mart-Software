@@ -1125,6 +1125,72 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(s_kirana.status_code, 200)
             self.assertIsNone(s_kirana.json()["token_number"])
 
+    def test_11_staff_password_provisioning_and_reset(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_admin = self._auth_header("uPwAdmin", "pwowner@test.com")
+            hdr_other = self._auth_header("uPwOther", "pwother@test.com")
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_admin).status_code, 200)
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_other).status_code, 200)
+
+            # Short password rejected with 400
+            bad = self.client.post(
+                "/api/staff/",
+                headers=hdr_admin,
+                json={"email": "shortpw@test.com", "role": "cashier", "password": "123"},
+            )
+            self.assertEqual(bad.status_code, 400)
+
+            # Admin invites cashier with password -> Firebase create_user called
+            with patch("routers.staff.firebase_auth.create_user") as mock_create:
+                ok = self.client.post(
+                    "/api/staff/",
+                    headers=hdr_admin,
+                    json={
+                        "email": "raju.cashier@test.com",
+                        "display_name": "Raju Counter",
+                        "role": "cashier",
+                        "password": "Shop@2026",
+                    },
+                )
+                self.assertEqual(ok.status_code, 200)
+                data = ok.json()
+                self.assertTrue(data["firebase_provisioned"])
+                self.assertEqual(data["username"], "raju.cashier@test.com")
+                mock_create.assert_called_once_with(
+                    email="raju.cashier@test.com",
+                    password="Shop@2026",
+                    display_name="Raju Counter",
+                )
+                staff_id = data["id"]
+
+            # Cross-shop admin cannot reset another shop's staff password
+            cross = self.client.post(
+                f"/api/staff/{staff_id}/set-password",
+                headers=hdr_other,
+                json={"password": "Hack@9999"},
+            )
+            self.assertEqual(cross.status_code, 404)
+
+            # Same shop admin resets password -> update_user called, password NOT leaked in audit logs
+            mock_fb_user = MagicMock()
+            mock_fb_user.uid = "fb_uid_raju"
+            with patch("routers.staff.firebase_auth.get_user_by_email", return_value=mock_fb_user) as mock_get, \
+                 patch("routers.staff.firebase_auth.update_user") as mock_upd:
+                rst = self.client.post(
+                    f"/api/staff/{staff_id}/set-password",
+                    headers=hdr_admin,
+                    json={"password": "NewPass@77"},
+                )
+                self.assertEqual(rst.status_code, 200)
+                mock_get.assert_called_once_with("raju.cashier@test.com")
+                mock_upd.assert_called_once_with("fb_uid_raju", password="NewPass@77")
+
+            logs = self.client.get("/api/staff/activity-logs", headers=hdr_admin).json()
+            pw_logs = [l for l in logs if l["action"] == "STAFF_PASSWORD_SET"]
+            self.assertEqual(len(pw_logs), 1)
+            self.assertNotIn("NewPass@77", pw_logs[0]["details"])
+            self.assertNotIn("Shop@2026", str(logs))
+
 
 if __name__ == "__main__":
     unittest.main()
