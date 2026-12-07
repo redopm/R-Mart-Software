@@ -341,13 +341,20 @@ const BusinessDetails = () => {
                         </div>
                         <div>
                             <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Default GST %</label>
-                            <input
-                                type="number"
-                                step="0.1"
+                            <select
                                 value={profileForm.default_gst_rate}
-                                onChange={(e) => setProfileForm({ ...profileForm, default_gst_rate: e.target.value })}
-                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
-                            />
+                                onChange={(e) => setProfileForm({ ...profileForm, default_gst_rate: parseFloat(e.target.value) })}
+                                className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm bg-white focus:ring-2 focus:ring-orange-500 outline-none"
+                            >
+                                <option value="0">0% (Exempt / Nil)</option>
+                                <option value="3">3% (Gold / Bullion)</option>
+                                <option value="5">5% (Merit / Daily FMCG)</option>
+                                <option value="18">18% (Standard)</option>
+                                <option value="40">40% (Luxury / Sin)</option>
+                                {![0, 3, 5, 18, 40].includes(Number(profileForm.default_gst_rate)) && profileForm.default_gst_rate !== '' && profileForm.default_gst_rate !== null && profileForm.default_gst_rate !== undefined && (
+                                    <option value={profileForm.default_gst_rate}>{profileForm.default_gst_rate}% (Legacy)</option>
+                                )}
+                            </select>
                         </div>
                         <div>
                             <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Invoice Prefix</label>

@@ -655,7 +655,7 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(cat_res.status_code, 200)
             snacks_cat_id = cat_res.json()["id"]
 
-            # 1. Mock OpenFoodFacts for Lay's Classics Salted 20rs -> HSN 2106, GST 12%, PepsiCo India, SKU LAY-1837, MRP 20
+            # 1. Mock OpenFoodFacts for Lay's Classics Salted 20rs -> HSN 2106, GST 5% (GST 2.0), PepsiCo India, SKU LAY-1837, MRP 20
             lays_mock = MagicMock()
             lays_mock.status_code = 200
             lays_mock.json.return_value = {
@@ -671,14 +671,14 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
                 self.assertEqual(r_lays.status_code, 200)
                 s_lays = r_lays.json()["suggestion"]
                 self.assertEqual(s_lays["hsn_code"], "2106")
-                self.assertEqual(s_lays["gst_rate"], 12.0)
+                self.assertEqual(s_lays["gst_rate"], 5.0)
                 self.assertEqual(s_lays["manufacturer"], "PepsiCo India")
                 self.assertEqual(s_lays["sku"], "LAY-1837")
                 self.assertEqual(s_lays["mrp"], 20.0)
                 self.assertEqual(s_lays["matched_category_id"], snacks_cat_id)
                 self.assertTrue(s_lays["gst_inferred"])
 
-            # 2. Mock OpenFoodFacts for Coca-Cola -> HSN 2202, GST 28%, Coca-Cola India
+            # 2. Mock OpenFoodFacts for Coca-Cola -> HSN 2202, GST 40% (GST 2.0), Coca-Cola India
             coke_mock = MagicMock()
             coke_mock.status_code = 200
             coke_mock.json.return_value = {
@@ -689,7 +689,7 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
                 r_coke = self.client.get("/api/products/lookup-barcode/8901764012273", headers=hdr)
                 s_coke = r_coke.json()["suggestion"]
                 self.assertEqual(s_coke["hsn_code"], "2202")
-                self.assertEqual(s_coke["gst_rate"], 28.0)
+                self.assertEqual(s_coke["gst_rate"], 40.0)
                 self.assertEqual(s_coke["manufacturer"], "Coca-Cola India")
 
             # 3. Mock OpenFoodFacts for Tata Salt 1kg -> HSN 2501, GST 0%, Tata Consumer Products
@@ -706,7 +706,20 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
                 self.assertEqual(s_salt["gst_rate"], 0.0)
                 self.assertEqual(s_salt["manufacturer"], "Tata Consumer Products")
 
-            # 4. Mixed Per-Item GST Invoice (0% + 5% decimal 0.5kg + 12% + 28%)
+            # 3b. Mock OpenFoodFacts for Surf Excel Detergent -> HSN 3402, GST 18% (GST 2.0)
+            surf_mock = MagicMock()
+            surf_mock.status_code = 200
+            surf_mock.json.return_value = {
+                "status": 1,
+                "product": {"product_name": "Surf Excel Quick Wash Detergent 1kg", "brands": "Surf", "quantity": "1 kg"},
+            }
+            with patch("routers.products.requests.get", return_value=surf_mock):
+                r_surf = self.client.get("/api/products/lookup-barcode/8901030712345", headers=hdr)
+                s_surf = r_surf.json()["suggestion"]
+                self.assertEqual(s_surf["hsn_code"], "3402")
+                self.assertEqual(s_surf["gst_rate"], 18.0)
+
+            # 4. Mixed Per-Item GST 2.0 Invoice (0% + 5% decimal 0.5kg + 18% + 40%)
             p_salt = self.client.post(
                 "/api/products/",
                 headers=hdr,
@@ -717,15 +730,15 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
                 headers=hdr,
                 json={"name": "Loose Chakki Atta", "unit": "kg", "hsn_code": "1101", "gst_rate": 5.0, "retail_price": 105.0, "stock_qty": 20.0},
             ).json()
-            p_lays = self.client.post(
+            p_det = self.client.post(
                 "/api/products/",
                 headers=hdr,
-                json={"name": "Lay's Salted", "hsn_code": "2106", "gst_rate": 12.0, "retail_price": 20.0, "stock_qty": 30},
+                json={"name": "Surf Excel Detergent", "hsn_code": "3402", "gst_rate": 18.0, "retail_price": 118.0, "stock_qty": 30},
             ).json()
             p_cola = self.client.post(
                 "/api/products/",
                 headers=hdr,
-                json={"name": "Coca-Cola 750ml", "hsn_code": "2202", "gst_rate": 28.0, "retail_price": 40.0, "stock_qty": 20},
+                json={"name": "Coca-Cola 750ml", "hsn_code": "2202", "gst_rate": 40.0, "retail_price": 70.0, "stock_qty": 20},
             ).json()
 
             mixed_sale = self.client.post(
@@ -735,15 +748,15 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
                     "sale_type": "retail",
                     "payment_mode": "Cash",
                     "items": [
-                        {"product_id": p_salt["id"], "quantity": 1},      # 20.00 @ 0% -> tax 0
-                        {"product_id": p_atta["id"], "quantity": 0.5},    # 52.50 @ 5% -> taxable 50, cgst 1.25, sgst 1.25
-                        {"product_id": p_lays["id"], "quantity": 2},      # 40.00 @ 12% -> taxable 35.71, tax 4.29 (2.14 each)
-                        {"product_id": p_cola["id"], "quantity": 1},      # 40.00 @ 28% -> taxable 31.25, tax 8.75 (4.38 each)
+                        {"product_id": p_salt["id"], "quantity": 1},      # 20.00 @ 0% -> taxable 20.00, tax 0
+                        {"product_id": p_atta["id"], "quantity": 0.5},    # 52.50 @ 5% -> taxable 50.00, cgst 1.25, sgst 1.25
+                        {"product_id": p_det["id"], "quantity": 1},       # 118.00 @ 18% -> taxable 100.00, cgst 9.00, sgst 9.00
+                        {"product_id": p_cola["id"], "quantity": 1},      # 70.00 @ 40% -> taxable 50.00, cgst 10.00, sgst 10.00
                     ],
                 },
             )
             self.assertEqual(mixed_sale.status_code, 200)
-            self.assertEqual(mixed_sale.json()["final_amount"], 152.5)
+            self.assertEqual(mixed_sale.json()["final_amount"], 260.5)
 
             gst_summary = self.client.get("/api/reports/gst-summary", headers=hdr).json()
             by_hsn = {r["hsn_code"]: r for r in gst_summary["rows"]}
@@ -754,8 +767,12 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(by_hsn["1101"]["taxable_value"], 50.0)
             self.assertEqual(by_hsn["1101"]["cgst"], 1.25)
             self.assertEqual(by_hsn["1101"]["sgst"], 1.25)
-            self.assertAlmostEqual(by_hsn["2106"]["cgst"], 2.14, places=2)
-            self.assertEqual(by_hsn["2202"]["cgst"], 4.38)
+            self.assertEqual(by_hsn["3402"]["taxable_value"], 100.0)
+            self.assertEqual(by_hsn["3402"]["cgst"], 9.0)
+            self.assertEqual(by_hsn["3402"]["sgst"], 9.0)
+            self.assertEqual(by_hsn["2202"]["taxable_value"], 50.0)
+            self.assertEqual(by_hsn["2202"]["cgst"], 10.0)
+            self.assertEqual(by_hsn["2202"]["sgst"], 10.0)
 
             # 5. Inter-State IGST sale puts tax strictly in igst with 0 cgst/sgst
             igst_sale = self.client.post(

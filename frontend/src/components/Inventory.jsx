@@ -1412,11 +1412,14 @@ const Inventory = () => {
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">GST Rate (%)</label>
                                             <select value={productForm.gst_rate} onChange={(e) => setProductForm({ ...productForm, gst_rate: parseFloat(e.target.value) })} className="w-full border p-2 rounded">
-                                                <option value="0">0% (Exempt)</option>
-                                                <option value="5">5%</option>
-                                                <option value="12">12%</option>
-                                                <option value="18">18%</option>
-                                                <option value="28">28%</option>
+                                                <option value="0">0% (Exempt / Nil)</option>
+                                                <option value="3">3% (Gold / Bullion)</option>
+                                                <option value="5">5% (Merit / Daily FMCG)</option>
+                                                <option value="18">18% (Standard)</option>
+                                                <option value="40">40% (Luxury / Aerated Drinks)</option>
+                                                {![0, 3, 5, 18, 40].includes(Number(productForm.gst_rate)) && productForm.gst_rate !== '' && productForm.gst_rate !== null && productForm.gst_rate !== undefined && (
+                                                    <option value={productForm.gst_rate}>{productForm.gst_rate}% (Legacy)</option>
+                                                )}
                                             </select>
                                         </div>
                                         <div>
