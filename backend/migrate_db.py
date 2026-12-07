@@ -28,6 +28,7 @@ TENANT_TABLES = [
     "returns",
     "expenses",
     "activity_logs",
+    "restaurant_tables",
 ]
 
 
@@ -54,6 +55,9 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE shops ADD COLUMN enable_token_slip BOOLEAN DEFAULT 0"))
             if "token_counter_label" not in sh_cols:
                 conn.execute(text("ALTER TABLE shops ADD COLUMN token_counter_label VARCHAR DEFAULT 'COUNTER / DELIVERY COPY'"))
+            if "business_type" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN business_type VARCHAR DEFAULT 'retail'"))
+            conn.execute(text("UPDATE shops SET business_type = 'retail' WHERE business_type IS NULL"))
 
         if "products" in existing_tables:
             prod_cols = {c["name"] for c in inspector.get_columns("products")}
@@ -63,6 +67,10 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE products ADD COLUMN gst_rate FLOAT DEFAULT 5.0"))
             if "is_active" not in prod_cols:
                 conn.execute(text("ALTER TABLE products ADD COLUMN is_active BOOLEAN DEFAULT 1"))
+            if "salt_composition" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN salt_composition VARCHAR"))
+            if "food_type" not in prod_cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN food_type VARCHAR"))
             conn.execute(text("UPDATE products SET is_active = 1 WHERE is_active IS NULL"))
 
         # 3. Add Sprint 1-3 columns on users, customers, sales if missing
@@ -98,6 +106,16 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE sales ADD COLUMN is_igst BOOLEAN DEFAULT 0"))
             if "token_number" not in s_cols:
                 conn.execute(text("ALTER TABLE sales ADD COLUMN token_number INTEGER"))
+            if "order_type" not in s_cols:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN order_type VARCHAR"))
+            if "table_number" not in s_cols:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN table_number VARCHAR"))
+            if "kot_number" not in s_cols:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN kot_number INTEGER"))
+            if "doctor_name" not in s_cols:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN doctor_name VARCHAR"))
+            if "patient_name" not in s_cols:
+                conn.execute(text("ALTER TABLE sales ADD COLUMN patient_name VARCHAR"))
 
     # 3. Backfill default shop for existing legacy users & orphan rows
     Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)

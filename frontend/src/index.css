@@ -3,8 +3,12 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
   body {
-    @apply bg-orange-50 text-gray-800 antialiased h-screen w-screen overflow-hidden;
+    @apply bg-white text-gray-800 antialiased min-h-screen overflow-x-hidden;
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 }
 

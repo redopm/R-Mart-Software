@@ -32,6 +32,7 @@ from routers import (
     billing,
     expenses,
     staff,
+    tables,
 )
 
 # Run idempotent schema migrations + shop backfill
@@ -85,6 +86,7 @@ app.include_router(sales_orders.router)
 app.include_router(picklists.router)
 app.include_router(cash_sessions.router)
 app.include_router(returns.router)
+app.include_router(tables.router)
 
 
 @app.get("/")

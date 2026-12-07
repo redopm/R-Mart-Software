@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useRef, useCallback } from 'react';
-import { buildInvoiceEscPos, buildTestPrintEscPos, buildRawBtUrl } from '../utils/escpos';
+import { buildInvoiceEscPos, buildTestPrintEscPos, buildKotEscPos, buildRawBtUrl } from '../utils/escpos';
 
 // Standard BLE Thermal Printer GATT Services (Rugtek, Everycom, Shreyans, Gprinter, Hoin, EPSON, etc.)
 const KNOWN_PRINTER_SERVICES = [
@@ -198,6 +198,38 @@ export function BluetoothPrinterProvider({ children }) {
         }
     }, []);
 
+    const printKotBluetooth = useCallback(
+        async (kot, shopProfile, paperWidth = '58') => {
+            setPrinterError('');
+            setPrinting(true);
+            try {
+                const ok = await ensureConnected();
+                if (!ok) return false;
+                const bytes = buildKotEscPos({ kot, shopProfile, paperWidth });
+                await writeBytesChunked(bytes);
+                return true;
+            } catch (err) {
+                setPrinterError(err?.message || 'Bluetooth KOT print failed.');
+                return false;
+            } finally {
+                setPrinting(false);
+            }
+        },
+        [ensureConnected, writeBytesChunked]
+    );
+
+    const printKotRawBt = useCallback((kot, shopProfile, paperWidth = '58') => {
+        try {
+            const bytes = buildKotEscPos({ kot, shopProfile, paperWidth });
+            const url = buildRawBtUrl(bytes);
+            window.location.href = url;
+            return true;
+        } catch (err) {
+            setPrinterError(err?.message || 'Failed to launch RawBT for KOT.');
+            return false;
+        }
+    }, []);
+
     return (
         <BluetoothPrinterContext.Provider
             value={{
@@ -212,6 +244,8 @@ export function BluetoothPrinterProvider({ children }) {
                 printInvoiceBluetooth,
                 printTestReceipt,
                 printViaRawBt,
+                printKotBluetooth,
+                printKotRawBt,
             }}
         >
             {children}
@@ -234,6 +268,8 @@ export function useBluetoothPrinter() {
             printInvoiceBluetooth: async () => false,
             printTestReceipt: async () => false,
             printViaRawBt: () => false,
+            printKotBluetooth: async () => false,
+            printKotRawBt: () => false,
         };
     }
     return ctx;

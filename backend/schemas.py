@@ -46,6 +46,7 @@ class ShopProfileUpdate(BaseModel):
     receipt_footer: str = "*** THANK YOU VISIT AGAIN ***"
     enable_token_slip: bool = False
     token_counter_label: Optional[str] = "COUNTER / DELIVERY COPY"
+    business_type: str = "retail"
 
 
 class ShopProfileResponse(ShopProfileUpdate):
@@ -502,6 +503,8 @@ class ProductBase(BaseModel):
     category_id: Optional[int] = None
     brand: Optional[str] = None
     manufacturer: Optional[str] = None
+    salt_composition: Optional[str] = None
+    food_type: Optional[str] = None
     hsn_code: Optional[str] = None
     gst_rate: float = 5.0
 
@@ -603,6 +606,11 @@ class SaleCreate(SaleBase):
     store_credit_used: float = 0.0
     loyalty_points_redeemed: int = 0
     is_igst: bool = False
+    order_type: Optional[str] = None
+    table_number: Optional[str] = None
+    kot_number: Optional[int] = None
+    doctor_name: Optional[str] = None
+    patient_name: Optional[str] = None
 
 
 class SaleResponse(SaleBase):
@@ -618,6 +626,11 @@ class SaleResponse(SaleBase):
     loyalty_discount: float = 0.0
     is_igst: bool = False
     token_number: Optional[int] = None
+    order_type: Optional[str] = None
+    table_number: Optional[str] = None
+    kot_number: Optional[int] = None
+    doctor_name: Optional[str] = None
+    patient_name: Optional[str] = None
     created_at: datetime
     items: List[SaleItemResponse] = []
     customer: Optional[CustomerResponse] = None
@@ -940,6 +953,53 @@ class ActivityLogResponse(BaseModel):
     entity_id: Optional[str] = None
     details: Optional[str] = None
     created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# --- Restaurant Table & KOT Schemas ---
+class RestaurantTableCreate(BaseModel):
+    name: str
+    area: str = "Main Hall"
+    capacity: int = 4
+
+
+class TableOrderItem(BaseModel):
+    product_id: int
+    name: Optional[str] = None
+    quantity: float
+    unit: Optional[str] = "pcs"
+    price: Optional[float] = None
+    gst_rate: Optional[float] = 5.0
+    note: Optional[str] = None
+    sent_to_kitchen_qty: Optional[float] = 0.0
+
+
+class TableOrderUpdateRequest(BaseModel):
+    order_type: str = "dine_in"
+    guest_name: Optional[str] = None
+    items: List[TableOrderItem] = []
+
+
+class TableKotRequest(BaseModel):
+    reprint_all: bool = False
+
+
+class RestaurantTableResponse(BaseModel):
+    id: int
+    name: str
+    area: str
+    capacity: int
+    status: str
+    order_type: str
+    guest_name: Optional[str] = None
+    active_items: List[TableOrderItem] = []
+    kot_history: List[dict] = []
+    running_total: float = 0.0
+    pending_kot_count: int = 0
+    opened_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

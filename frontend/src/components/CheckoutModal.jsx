@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { X, CreditCard, Banknote, BookUser, Smartphone, UserPlus, WifiOff, Split, Wallet } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { getIndustryConfig } from '../utils/industryConfig';
 import {
     cacheCustomers,
     getCachedCustomers,
@@ -13,9 +14,21 @@ import {
 } from '../utils/offlineStore';
 import InvoiceViewer from './InvoiceViewer';
 
-const CheckoutModal = ({ onClose }) => {
-    const { cartItems, cartTotal, saleType, clearCart, getItemPriceInfo } = useCart();
+const CheckoutModal = ({ onClose, overrideItems = null, tableContext = null, onSettled = null }) => {
+    const cartCtx = useCart();
     const { shopProfile } = useAuth();
+    const industry = getIndustryConfig(shopProfile?.business_type);
+    const activeItems = overrideItems || cartCtx.cartItems;
+    const saleType = tableContext ? 'retail' : cartCtx.saleType;
+    const clearCart = cartCtx.clearCart;
+    const getItemPriceInfo = cartCtx.getItemPriceInfo;
+    const cartTotal = useMemo(() => {
+        if (!overrideItems) return cartCtx.cartTotal;
+        return overrideItems.reduce(
+            (sum, item) => sum + Number(item.retail_price || 0) * Number(item.quantity || 0),
+            0
+        );
+    }, [overrideItems, cartCtx.cartTotal]);
 
     const UPIMerchantID = shopProfile?.upi_id || import.meta.env.VITE_UPI_ID || '9588038150@upi';
     const UPIMerchantName =
@@ -34,6 +47,8 @@ const CheckoutModal = ({ onClose }) => {
     const [useStoreCredit, setUseStoreCredit] = useState(false);
     const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
     const [isIgst, setIsIgst] = useState(false);
+    const [patientName, setPatientName] = useState('');
+    const [doctorName, setDoctorName] = useState('');
 
     const [customers, setCustomers] = useState([]);
     const [selectedCustomerId, setSelectedCustomerId] = useState('');
@@ -192,13 +207,25 @@ const CheckoutModal = ({ onClose }) => {
                 store_credit_used: storeCreditUsed,
                 loyalty_points_redeemed: loyaltyDiscount,
                 is_igst: isIgst,
+                order_type: tableContext?.orderType || null,
+                table_number: tableContext?.tableName || null,
+                kot_number: tableContext?.kotNumber || null,
+                doctor_name: doctorName.trim() || null,
+                patient_name: patientName.trim() || null,
                 split_payments:
                     paymentMode === 'Split'
                         ? splitLegs
                               .filter((l) => parseFloat(l.amount) > 0)
                               .map((l) => ({ mode: l.mode, amount: parseFloat(l.amount) }))
                         : null,
-                items: cartItems.map((item) => {
+                items: activeItems.map((item) => {
+                    if (overrideItems) {
+                        return {
+                            product_id: item.product_id,
+                            quantity: item.quantity,
+                            override_price: Number(item.retail_price),
+                        };
+                    }
                     const { price, tierName } = getItemPriceInfo(item);
                     return {
                         product_id: item.product_id,
@@ -210,6 +237,11 @@ const CheckoutModal = ({ onClose }) => {
 
             try {
                 const res = await api.post('/sales/', payload);
+                if (tableContext?.tableId) {
+                    try {
+                        await api.post(`/tables/${tableContext.tableId}/clear?settled=true`);
+                    } catch {}
+                }
                 setCompletedSale({
                     ...res.data,
                     customer: res.data.customer || resolvedCustomer,
@@ -228,6 +260,11 @@ const CheckoutModal = ({ onClose }) => {
                     const offlinePreview = {
                         invoice_no: localId,
                         token_number: offlineToken,
+                        order_type: payload.order_type,
+                        table_number: payload.table_number,
+                        kot_number: payload.kot_number,
+                        doctor_name: payload.doctor_name,
+                        patient_name: payload.patient_name,
                         sale_type: saleType,
                         discount: Number(discount || 0),
                         total_amount: cartTotal,
@@ -244,8 +281,8 @@ const CheckoutModal = ({ onClose }) => {
                         is_offline: true,
                         customer: resolvedCustomer,
                         customer_phone: resolvedCustomer?.phone_number || quickCustPhone.trim(),
-                        items: cartItems.map((item) => {
-                            const { price } = getItemPriceInfo(item);
+                        items: activeItems.map((item) => {
+                            const { price } = overrideItems ? { price: Number(item.retail_price || 0) } : getItemPriceInfo(item);
                             return {
                                 product_id: item.product_id,
                                 quantity: item.quantity,
@@ -323,10 +360,11 @@ const CheckoutModal = ({ onClose }) => {
                 sale={completedSale}
                 shopProfile={shopProfile}
                 onClose={() => {
-                    clearCart();
+                    if (!overrideItems) clearCart();
+                    onSettled?.();
                     onClose();
                 }}
-                afterCloseLabel="Next Bill (Esc)"
+                afterCloseLabel={tableContext ? 'Back to Tables (Esc)' : 'Next Bill (Esc)'}
             />
         );
     }
@@ -514,6 +552,32 @@ const CheckoutModal = ({ onClose }) => {
                                     />
                                 </div>
                             ))}
+                        </div>
+                    )}
+
+                    {/* Pharmacy Patient & Doctor Info */}
+                    {industry.showDoctorPatient && (
+                        <div className="bg-sky-50 border border-sky-200 rounded-xl p-3.5 grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label className="text-[11px] font-bold text-sky-800 uppercase block mb-1">Patient Name</label>
+                                <input
+                                    type="text"
+                                    value={patientName}
+                                    onChange={(e) => setPatientName(e.target.value)}
+                                    placeholder="e.g. Ramesh Kumar"
+                                    className="w-full text-xs bg-white border border-sky-200 rounded-lg px-2.5 py-2 outline-none focus:ring-2 focus:ring-sky-500"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-[11px] font-bold text-sky-800 uppercase block mb-1">Prescribed By (Doctor)</label>
+                                <input
+                                    type="text"
+                                    value={doctorName}
+                                    onChange={(e) => setDoctorName(e.target.value)}
+                                    placeholder="e.g. Dr. Verma"
+                                    className="w-full text-xs bg-white border border-sky-200 rounded-lg px-2.5 py-2 outline-none focus:ring-2 focus:ring-sky-500"
+                                />
+                            </div>
                         </div>
                     )}
 

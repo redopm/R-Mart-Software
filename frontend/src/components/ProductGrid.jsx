@@ -2,9 +2,11 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../services/api';
 import { Search, Plus, Barcode, WifiOff, Scale, Camera } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
 import useBarcodeScanner, { playBeep } from '../hooks/useBarcodeScanner';
 import { useWeighingScale } from '../hooks/useWeighingScale';
 import { cacheProducts, getCachedProducts } from '../utils/offlineStore';
+import { getIndustryConfig } from '../utils/industryConfig';
 import CameraBarcodeScannerModal from './CameraBarcodeScannerModal';
 
 const WEIGHABLE_UNITS = new Set(['kg', 'gram', 'ltr']);
@@ -24,6 +26,8 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
     const toastTimeoutRef = useRef(null);
 
     const { addToCart, saleType } = useCart();
+    const { shopProfile } = useAuth();
+    const industry = getIndustryConfig(shopProfile?.business_type);
     const { active: scaleActive, liveWeightKg } = useWeighingScale();
 
     useEffect(() => {
@@ -64,7 +68,8 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
             (p) =>
                 (p.name || '').toLowerCase().includes(q) ||
                 (p.barcode || '').toLowerCase().includes(q) ||
-                (p.sku || '').toLowerCase().includes(q)
+                (p.sku || '').toLowerCase().includes(q) ||
+                (p.salt_composition || '').toLowerCase().includes(q)
         );
     }, []);
 
@@ -186,7 +191,13 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
                         ref={searchInputRef}
                         data-pos-search="true"
                         type="text"
-                        placeholder="Scan Barcode or Search Product (F2 / Ctrl+K) • Enter to Add"
+                        placeholder={
+                            industry.showSaltComposition
+                                ? 'Search Medicine Name or Salt / Composition (F2)...'
+                                : industry.showTables
+                                ? 'Search Dish / Menu Item (F2)...'
+                                : 'Scan Barcode or Search Product (F2 / Ctrl+K) • Enter to Add'
+                        }
                         value={searchQuery}
                         onChange={handleSearch}
                         onKeyDown={handleSearchKeyDown}
@@ -196,15 +207,17 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
                     />
                     <Barcode className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                 </div>
-                <button
-                    type="button"
-                    onClick={() => setIsCameraOpen(true)}
-                    className="px-3.5 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-sm transition shrink-0"
-                    title="Scan Product Barcode with Mobile Camera"
-                >
-                    <Camera size={18} />
-                    <span className="hidden sm:inline">Camera Scan</span>
-                </button>
+                {industry.showBarcodeScan && (
+                    <button
+                        type="button"
+                        onClick={() => setIsCameraOpen(true)}
+                        className="px-3.5 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-bold text-xs flex items-center gap-1.5 shadow-sm transition shrink-0"
+                        title="Scan Product Barcode with Mobile Camera"
+                    >
+                        <Camera size={18} />
+                        <span className="hidden sm:inline">Camera Scan</span>
+                    </button>
+                )}
                 {isOfflineData && (
                     <span className="px-2.5 py-1.5 bg-amber-100 text-amber-800 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0">
                         <WifiOff size={14} /> Cached
@@ -241,7 +254,18 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
                                     <div>
                                         <div className="flex items-center justify-between gap-1 mb-1.5">
                                             <span className="text-[11px] font-semibold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-md flex items-center gap-1">
-                                                {isWeighable && <Scale size={11} />}
+                                                {industry.showWeighingScale && isWeighable && <Scale size={11} />}
+                                                {industry.showFoodType && product.food_type && (
+                                                    <span
+                                                        className={`w-2 h-2 rounded-full inline-block ${
+                                                            product.food_type === 'non_veg'
+                                                                ? 'bg-red-600'
+                                                                : product.food_type === 'egg'
+                                                                ? 'bg-amber-500'
+                                                                : 'bg-emerald-600'
+                                                        }`}
+                                                    />
+                                                )}
                                                 {product.brand || product.unit || 'Item'}
                                             </span>
                                             {product.gst_rate !== undefined && (
@@ -253,6 +277,11 @@ const ProductGrid = ({ searchInputRef: externalRef, scannerEnabled = true, searc
                                         <h3 className="font-semibold text-gray-800 leading-tight mb-1 text-sm">
                                             {product.name}
                                         </h3>
+                                        {industry.showSaltComposition && product.salt_composition && (
+                                            <p className="text-[11px] font-semibold text-sky-700 truncate mb-0.5">
+                                                {product.salt_composition}
+                                            </p>
+                                        )}
                                         <p className="text-[11px] text-gray-400 mb-2 truncate">
                                             {product.barcode ? `BC: ${product.barcode}` : product.sku ? `SKU: ${product.sku}` : `#${product.id}`}
                                         </p>

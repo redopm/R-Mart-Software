@@ -11,6 +11,27 @@ from utils.audit import log_activity
 
 router = APIRouter(prefix="/api/shop", tags=["Shop Profile"])
 
+VALID_BUSINESS_TYPES = {"retail", "sweet_shop", "restaurant", "pharmacy"}
+
+
+def _seed_default_tables_if_empty(db: Session, shop_id: int) -> None:
+    has_tables = db.query(models.RestaurantTable.id).filter(models.RestaurantTable.shop_id == shop_id).first()
+    if has_tables:
+        return
+    for idx in range(1, 7):
+        db.add(
+            models.RestaurantTable(
+                shop_id=shop_id,
+                name=f"T{idx}",
+                area="Main Hall",
+                capacity=4,
+                status="available",
+                order_type="dine_in",
+                active_items_json="[]",
+                kot_history_json="[]",
+            )
+        )
+
 
 def _build_shop_profile_response(shop: models.Shop, current_user: models.User) -> schemas.ShopProfileResponse:
     is_active, days_remaining, effective_status = is_shop_subscription_active(shop)
@@ -35,6 +56,7 @@ def _build_shop_profile_response(shop: models.Shop, current_user: models.User) -
         receipt_footer=shop.receipt_footer or "*** THANK YOU VISIT AGAIN ***",
         enable_token_slip=bool(shop.enable_token_slip),
         token_counter_label=shop.token_counter_label or "COUNTER / DELIVERY COPY",
+        business_type=(shop.business_type if getattr(shop, "business_type", None) in VALID_BUSINESS_TYPES else "retail"),
         plan_type=shop.plan_type or "trial",
         subscription_status=shop.subscription_status or "trialing",
         effective_status=effective_status,
@@ -83,6 +105,12 @@ def update_shop_profile(
     shop.receipt_footer = payload.receipt_footer
     shop.enable_token_slip = bool(payload.enable_token_slip)
     shop.token_counter_label = (payload.token_counter_label or "COUNTER / DELIVERY COPY").strip()[:40] or "COUNTER / DELIVERY COPY"
+    clean_btype = (payload.business_type or "retail").strip().lower()
+    if clean_btype not in VALID_BUSINESS_TYPES:
+        clean_btype = "retail"
+    shop.business_type = clean_btype
+    if clean_btype == "restaurant":
+        _seed_default_tables_if_empty(db, shop.id)
 
     db.commit()
     db.refresh(shop)

@@ -31,9 +31,11 @@ import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import BarcodeLabelModal from './BarcodeLabelModal';
 import CameraBarcodeScannerModal from './CameraBarcodeScannerModal';
+import { getIndustryConfig } from '../utils/industryConfig';
 
 const Inventory = () => {
     const { shopProfile } = useAuth();
+    const industry = getIndustryConfig(shopProfile?.business_type);
     const [searchParams, setSearchParams] = useSearchParams();
     const [activeTab, setActiveTab] = useState('items'); // 'items' | 'categories' | 'adjustments' | 'batches' | 'groups'
     const [loading, setLoading] = useState(true);
@@ -85,6 +87,8 @@ const Inventory = () => {
         manufacturer: '',
         hsn_code: '',
         gst_rate: 5,
+        salt_composition: '',
+        food_type: 'veg',
         unit: 'pcs',
         is_returnable: true,
         weight: 0,
@@ -175,7 +179,8 @@ const Inventory = () => {
                 (p.name || '').toLowerCase().includes(q) ||
                 (p.sku || '').toLowerCase().includes(q) ||
                 (p.barcode || '').toLowerCase().includes(q) ||
-                (p.brand || '').toLowerCase().includes(q)
+                (p.brand || '').toLowerCase().includes(q) ||
+                (p.salt_composition || '').toLowerCase().includes(q)
         );
     }, [products, q, showArchived]);
 
@@ -367,6 +372,8 @@ const Inventory = () => {
             manufacturer: p.manufacturer || '',
             hsn_code: p.hsn_code || '',
             gst_rate: p.gst_rate ?? 5,
+            salt_composition: p.salt_composition || '',
+            food_type: p.food_type || 'veg',
             unit: p.unit || 'pcs',
             is_returnable: p.is_returnable ?? true,
             weight: p.weight || 0,
@@ -393,6 +400,8 @@ const Inventory = () => {
                 barcode: productForm.barcode?.trim() || null,
                 sku: productForm.sku?.trim() || null,
                 hsn_code: productForm.hsn_code?.trim() || null,
+                salt_composition: productForm.salt_composition?.trim() || null,
+                food_type: productForm.food_type || null,
                 gst_rate: parseFloat(productForm.gst_rate) || 0,
                 category_id: productForm.category_id ? parseInt(productForm.category_id, 10) : null,
                 group_id: productForm.group_id ? parseInt(productForm.group_id, 10) : null,
@@ -601,9 +610,9 @@ const Inventory = () => {
             {/* Header */}
             <div className="flex flex-wrap justify-between items-end gap-3 mb-5 shrink-0">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Enterprise Inventory</h1>
+                    <h1 className="text-2xl font-bold text-gray-800 tracking-tight">{industry.labels.inventory}</h1>
                     <p className="text-sm text-gray-500 mt-1">
-                        Manage Items, HSN/GST, Batches &amp; Expiry, Item Groups, Barcode Stickers &amp; Adjustments
+                        Manage {industry.labels.inventory}, HSN/GST 2.0, Batches &amp; Expiry, Item Groups &amp; Adjustments
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -888,7 +897,11 @@ const Inventory = () => {
                                                     )}
                                                 </p>
                                                 <p className="text-xs text-gray-500">
+                                                    {p.salt_composition ? (
+                                                        <span className="text-sky-700 font-semibold">{p.salt_composition} • </span>
+                                                    ) : null}
                                                     {p.brand ? `${p.brand} • ` : ''}
+                                                    {p.food_type && industry.showFoodType ? `${p.food_type.replace('_', '-').toUpperCase()} • ` : ''}
                                                     {p.item_type}
                                                 </p>
                                             </td>
@@ -1465,6 +1478,32 @@ const Inventory = () => {
                                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Manufacturer</label>
                                             <input type="text" value={productForm.manufacturer} onChange={(e) => setProductForm({ ...productForm, manufacturer: e.target.value })} className="w-full border p-2 rounded" />
                                         </div>
+                                        {industry.showSaltComposition && (
+                                            <div className="col-span-2 md:col-span-1">
+                                                <label className="block text-xs font-bold text-sky-700 uppercase mb-1">Salt / Composition</label>
+                                                <input
+                                                    type="text"
+                                                    value={productForm.salt_composition}
+                                                    onChange={(e) => setProductForm({ ...productForm, salt_composition: e.target.value })}
+                                                    className="w-full border border-sky-200 bg-sky-50/40 p-2 rounded"
+                                                    placeholder="e.g. Paracetamol 500mg + Caffeine"
+                                                />
+                                            </div>
+                                        )}
+                                        {industry.showFoodType && (
+                                            <div>
+                                                <label className="block text-xs font-bold text-emerald-700 uppercase mb-1">Food Type (Veg / Non-Veg)</label>
+                                                <select
+                                                    value={productForm.food_type || 'veg'}
+                                                    onChange={(e) => setProductForm({ ...productForm, food_type: e.target.value })}
+                                                    className="w-full border border-emerald-200 bg-emerald-50/40 p-2 rounded"
+                                                >
+                                                    <option value="veg">Veg (Green)</option>
+                                                    <option value="non_veg">Non-Veg (Red)</option>
+                                                    <option value="egg">Egg (Yellow)</option>
+                                                </select>
+                                            </div>
+                                        )}
                                     </div>
                                 </section>
 

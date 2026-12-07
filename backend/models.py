@@ -69,6 +69,7 @@ class Shop(Base):
     receipt_footer = Column(String, default="*** THANK YOU VISIT AGAIN ***")
     enable_token_slip = Column(Boolean, default=False)
     token_counter_label = Column(String, default="COUNTER / DELIVERY COPY")
+    business_type = Column(String, default="retail")  # retail, sweet_shop, restaurant, pharmacy
 
     plan_type = Column(String, default="trial")  # trial, yearly, lifetime
     subscription_status = Column(String, default="trialing")  # trialing, active, expired
@@ -226,6 +227,8 @@ class Product(Base):
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
     brand = Column(String, nullable=True)
     manufacturer = Column(String, nullable=True)
+    salt_composition = Column(String, nullable=True, index=True)
+    food_type = Column(String, nullable=True)  # veg, non_veg, egg
     hsn_code = Column(String, nullable=True)
     gst_rate = Column(Float, default=5.0)
 
@@ -465,6 +468,11 @@ class Sale(Base):
     loyalty_discount = Column(Float, default=0.0)
     is_igst = Column(Boolean, default=False)
     token_number = Column(Integer, nullable=True)
+    order_type = Column(String, nullable=True)  # dine_in, takeaway, delivery
+    table_number = Column(String, nullable=True)
+    kot_number = Column(Integer, nullable=True)
+    doctor_name = Column(String, nullable=True)
+    patient_name = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="sales")
@@ -738,4 +746,22 @@ class MasterBarcodeCatalog(Base):
     image_url = Column(String, nullable=True)
     source = Column(String, default="community")
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+class RestaurantTable(Base):
+    """Restaurant / Cafe tables & running KOT order state (strictly tenant-isolated)."""
+    __tablename__ = "restaurant_tables"
+
+    id = Column(Integer, primary_key=True, index=True)
+    shop_id = Column(Integer, ForeignKey("shops.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    area = Column(String, default="Main Hall")
+    capacity = Column(Integer, default=4)
+    status = Column(String, default="available")  # available, occupied
+    order_type = Column(String, default="dine_in")
+    guest_name = Column(String, nullable=True)
+    active_items_json = Column(String, nullable=True)
+    kot_history_json = Column(String, nullable=True)
+    opened_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)

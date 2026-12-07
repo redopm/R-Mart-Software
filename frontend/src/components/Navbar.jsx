@@ -4,12 +4,14 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWeighingScale } from '../hooks/useWeighingScale';
 import { useBluetoothPrinter } from '../hooks/useBluetoothPrinter';
+import { getIndustryConfig } from '../utils/industryConfig';
 import api from '../services/api';
 import { getPendingSales, syncPendingSales } from '../utils/offlineStore';
 
 const Navbar = ({ heldCount = 0, onOpenHeldBills }) => {
     const { saleType, setSaleType } = useCart();
     const { user, shopProfile, logout } = useAuth();
+    const industry = getIndustryConfig(shopProfile?.business_type);
     const {
         isSerialSupported,
         connected,
@@ -86,28 +88,30 @@ const Navbar = ({ heldCount = 0, onOpenHeldBills }) => {
 
             {/* Pricing Toggle + Held Bills + Scale */}
             <div className="flex flex-wrap items-center gap-2.5">
-                <div className="flex bg-gray-100 p-1 rounded-lg">
-                    <button
-                        onClick={() => setSaleType('retail')}
-                        className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
-                            saleType === 'retail'
-                                ? 'bg-white text-orange-600 shadow-sm border border-orange-100'
-                                : 'text-gray-500 hover:text-gray-700'
-                        }`}
-                    >
-                        Retail
-                    </button>
-                    <button
-                        onClick={() => setSaleType('wholesale')}
-                        className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
-                            saleType === 'wholesale'
-                                ? 'bg-white text-orange-600 shadow-sm border border-orange-100'
-                                : 'text-gray-500 hover:text-gray-700'
-                        }`}
-                    >
-                        Wholesale (F3)
-                    </button>
-                </div>
+                {industry.showWholesale && (
+                    <div className="flex bg-gray-100 p-1 rounded-lg">
+                        <button
+                            onClick={() => setSaleType('retail')}
+                            className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
+                                saleType === 'retail'
+                                    ? 'bg-white text-orange-600 shadow-sm border border-orange-100'
+                                    : 'text-gray-500 hover:text-gray-700'
+                            }`}
+                        >
+                            Retail
+                        </button>
+                        <button
+                            onClick={() => setSaleType('wholesale')}
+                            className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${
+                                saleType === 'wholesale'
+                                    ? 'bg-white text-orange-600 shadow-sm border border-orange-100'
+                                    : 'text-gray-500 hover:text-gray-700'
+                            }`}
+                        >
+                            Wholesale (F3)
+                        </button>
+                    </div>
+                )}
 
                 {onOpenHeldBills && (
                     <button
@@ -125,6 +129,7 @@ const Navbar = ({ heldCount = 0, onOpenHeldBills }) => {
                 )}
 
                 {/* Digital Weighing Scale Pill */}
+                {industry.showWeighingScale && (
                 <div className="relative">
                     <button
                         onClick={() => setScalePopover(!scalePopover)}
@@ -215,6 +220,7 @@ const Navbar = ({ heldCount = 0, onOpenHeldBills }) => {
                         </div>
                     )}
                 </div>
+                )}
 
                 {/* Bluetooth Thermal Printer Indicator */}
                 {isBluetoothSupported && (

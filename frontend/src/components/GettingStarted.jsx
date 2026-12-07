@@ -124,7 +124,7 @@ const GettingStarted = ({ embedded = false }) => {
         localStorage.setItem('chhotashop_hardware_ready', next ? '1' : '0');
     };
 
-    const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL || 'support@ikkish.in';
+    const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL || 'ikkishprep@gmail.com';
     const supportWhatsapp = (import.meta.env.VITE_SUPPORT_WHATSAPP || '919588038150').replace(/\D/g, '');
     const supportPhone = import.meta.env.VITE_SUPPORT_PHONE || '+91 95880 38150';
 

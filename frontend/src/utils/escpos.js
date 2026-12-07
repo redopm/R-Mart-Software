@@ -237,6 +237,17 @@ export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80
     b.align('left');
     b.pair(`Bill: ${sale?.invoice_no || '-'}`, dateStr);
     b.pair(`Type: ${(sale?.sale_type || 'retail').toUpperCase()}`, `Mode: ${sale?.payment_mode || 'Cash'}`);
+    if (sale?.table_number || sale?.order_type) {
+        const tblPart = sale?.table_number ? `Table: ${sale.table_number}` : 'Order';
+        const ordPart = sale?.order_type ? ` (${String(sale.order_type).replace('_', ' ').toUpperCase()})` : '';
+        const kotPart = sale?.kot_number ? ` KOT#${sale.kot_number}` : '';
+        b.wrapLine(`${tblPart}${ordPart}${kotPart}`);
+    }
+    if (sale?.patient_name || sale?.doctor_name) {
+        const pat = sale?.patient_name ? `Pt: ${sale.patient_name}` : '';
+        const doc = sale?.doctor_name ? `Dr: ${sale.doctor_name}` : '';
+        b.wrapLine([pat, doc].filter(Boolean).join(' | '));
+    }
     if (sale?.customer?.name || sale?.customer_phone) {
         const ph = sale?.customer?.phone_number || sale?.customer_phone || '';
         b.wrapLine(`Cust: ${sale?.customer?.name || 'Customer'}${ph ? ` (${ph})` : ''}`);
@@ -353,6 +364,55 @@ export function buildInvoiceEscPos(sale = {}, shopProfile = {}, paperWidth = '80
             .feed(4)
             .cut();
     }
+
+    return b.build();
+}
+
+export function buildKotEscPos({ kot, shopProfile, paperWidth = '58' }) {
+    const storeName = (shopProfile?.name || 'CHHOTASHOP KITCHEN').toUpperCase();
+    const b = new EscPosBuilder(paperWidth);
+    const dt = kot?.created_at ? new Date(kot.created_at) : new Date();
+    const timeStr = dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    const kotNumStr = String(kot?.kot_number ?? 1).padStart(3, '0');
+    const orderTypeLabel = String(kot?.order_type || 'dine_in').replace('_', ' ').toUpperCase();
+
+    b.align('center')
+        .bold(true)
+        .wrapLine(storeName)
+        .line('*** KITCHEN ORDER TICKET ***')
+        .size(false)
+        .line(`KOT #${kotNumStr}`)
+        .size(true)
+        .doubleHeight(true)
+        .line(`TABLE: ${kot?.table_name || 'COUNTER'} (${orderTypeLabel})`)
+        .doubleHeight(false)
+        .bold(false)
+        .hr('-');
+
+    b.align('left');
+    b.pair(`Area: ${kot?.area || 'Main Hall'}`, timeStr);
+    if (kot?.guest_name) {
+        b.wrapLine(`Guest: ${kot.guest_name}`);
+    }
+    b.hr('-');
+    b.bold(true).pair('Item / Dish', 'Qty').bold(false);
+    b.hr('-');
+
+    const items = kot?.items || [];
+    for (const it of items) {
+        const qtyVal = Number(it.quantity || 0);
+        const qtyStr = Number.isInteger(qtyVal) ? String(qtyVal) : qtyVal.toFixed(2);
+        b.bold(true).pair(String(it.name || 'Item').toUpperCase(), `${qtyStr} ${it.unit || ''}`.trim()).bold(false);
+        if (it.note) {
+            b.wrapLine(`  >> Note: ${it.note}`);
+        }
+    }
+
+    b.hr('=')
+        .align('center')
+        .line(`Total Lines: ${items.length} | Kitchen Copy`)
+        .feed(4)
+        .cut();
 
     return b.build();
 }

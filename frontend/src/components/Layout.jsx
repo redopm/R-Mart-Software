@@ -31,16 +31,18 @@ import {
     Database,
     Pin,
     PinOff,
+    UtensilsCrossed,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../firebase';
 import api from '../services/api';
 import { syncPendingSales } from '../utils/offlineStore';
+import { BUSINESS_TYPES, getIndustryConfig } from '../utils/industryConfig';
 import SubscriptionGateModal from './SubscriptionGateModal';
 import ProfileDrawer from './ProfileDrawer';
 
 const Layout = () => {
-    const { user, shopProfile, subscription, subscriptionBlocked, setSubscriptionBlocked } = useAuth();
+    const { user, shopProfile, subscription, subscriptionBlocked, setSubscriptionBlocked, refreshShopProfile } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -57,7 +59,13 @@ const Layout = () => {
     const [sidebarPinned, setSidebarPinned] = useState(
         () => localStorage.getItem('chhotashop_sidebar_pinned') === '1'
     );
+    const [phonePromptDismissed, setPhonePromptDismissed] = useState(false);
+    const [onboardingShopName, setOnboardingShopName] = useState('');
+    const [onboardingPhone, setOnboardingPhone] = useState('');
+    const [onboardingBusinessType, setOnboardingBusinessType] = useState('retail');
+    const [savingPhone, setSavingPhone] = useState(false);
     const isExpanded = sidebarPinned || sidebarHovered || quickOpen;
+    const industry = getIndustryConfig(shopProfile?.business_type);
 
     const togglePin = () => {
         const next = !sidebarPinned;
@@ -109,6 +117,45 @@ const Layout = () => {
 
     const role = user?.role || 'cashier';
     const isAdmin = role === 'admin';
+    const showPhoneModal =
+        isAdmin &&
+        Boolean(shopProfile) &&
+        !(shopProfile.phone || '').trim() &&
+        !phonePromptDismissed;
+
+    useEffect(() => {
+        if (shopProfile?.name && !onboardingShopName) {
+            setOnboardingShopName(shopProfile.name);
+        }
+    }, [shopProfile?.name, onboardingShopName]);
+
+    const handleSaveOnboardingPhone = async (e) => {
+        e.preventDefault();
+        const digits = onboardingPhone.replace(/\D/g, '');
+        if (digits.length < 10) {
+            alert('Please enter a valid 10-digit Mobile / WhatsApp number.');
+            return;
+        }
+        setSavingPhone(true);
+        try {
+            const cleanName = onboardingShopName.trim() || shopProfile?.name || 'My ChhotaShop';
+            const isSweet = onboardingBusinessType === 'sweet_shop';
+            await api.put('/shop/profile', {
+                ...shopProfile,
+                name: cleanName,
+                upi_merchant_name: shopProfile?.upi_merchant_name || cleanName,
+                phone: onboardingPhone.trim(),
+                business_type: onboardingBusinessType,
+                enable_token_slip: isSweet ? true : Boolean(shopProfile?.enable_token_slip),
+            });
+            await refreshShopProfile();
+            setPhonePromptDismissed(true);
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Could not save mobile number. Please try again.');
+        } finally {
+            setSavingPhone(false);
+        }
+    };
     const canPos = role === 'admin' || role === 'cashier';
     const canInventory = role === 'admin' || role === 'inventory_manager';
 
@@ -121,11 +168,12 @@ const Layout = () => {
 
     const navItems = [
         ...(isAdmin ? [{ path: '/dashboard', label: 'Dashboard', icon: <LayoutDashboard size={20} /> }] : []),
-        ...(canPos ? [{ path: '/', label: 'POS Billing', icon: <Store size={20} /> }] : []),
+        ...(canPos && industry.showTables ? [{ path: '/tables', label: 'Tables & KOT', icon: <UtensilsCrossed size={20} /> }] : []),
+        ...(canPos ? [{ path: '/', label: industry.labels.pos, icon: <Store size={20} /> }] : []),
         ...(canPos ? [{ path: '/sessions', label: 'Cash Register', icon: <Vault size={20} /> }] : []),
         ...(canInventory
             ? [
-                  { path: '/inventory', label: 'Inventory', icon: <Package size={20} /> },
+                  { path: '/inventory', label: industry.labels.inventory, icon: <Package size={20} /> },
                   {
                       label: 'Purchases',
                       icon: <ShoppingCart size={20} />,
@@ -137,15 +185,19 @@ const Layout = () => {
                           { path: '/vendor-credits', label: 'Vendor Credits', icon: <RefreshCw size={16} /> },
                       ],
                   },
-                  {
-                      label: 'Sales & Wholesale',
-                      icon: <ShoppingBag size={20} />,
-                      children: [
-                          { path: '/sales-orders', label: 'Sales Orders', icon: <FileText size={16} /> },
-                          { path: '/picklists', label: 'Picklists', icon: <ClipboardList size={16} /> },
-                          { path: '/price-lists', label: 'Price Lists', icon: <Tags size={16} /> },
-                      ],
-                  },
+                  ...(industry.showSalesWholesaleMenu
+                      ? [
+                            {
+                                label: 'Sales & Wholesale',
+                                icon: <ShoppingBag size={20} />,
+                                children: [
+                                    { path: '/sales-orders', label: 'Sales Orders', icon: <FileText size={16} /> },
+                                    { path: '/picklists', label: 'Picklists', icon: <ClipboardList size={16} /> },
+                                    { path: '/price-lists', label: 'Price Lists', icon: <Tags size={16} /> },
+                                ],
+                            },
+                        ]
+                      : []),
               ]
             : []),
         ...(canPos
@@ -184,7 +236,8 @@ const Layout = () => {
                   {
                       title: 'Sales & Cash',
                       items: [
-                          { label: '+ New POS Bill', to: '/', icon: <Store size={14} /> },
+                          ...(industry.showTables ? [{ label: '+ Table / KOT', to: '/tables', icon: <UtensilsCrossed size={14} /> }] : []),
+                          { label: `+ New ${industry.labels.pos}`, to: '/', icon: <Store size={14} /> },
                           { label: '+ Cash Shift', to: '/sessions', icon: <Vault size={14} /> },
                           { label: '+ Return Bill', to: '/returns', icon: <RotateCcw size={14} /> },
                           { label: '+ Collect Udhaar', to: '/payments', icon: <Banknote size={14} /> },
@@ -250,6 +303,9 @@ const Layout = () => {
                             <p className="text-[11px] font-bold text-gray-500 uppercase tracking-widest mt-1 truncate">
                                 {shopProfile?.name || 'ERP Dashboard'}
                             </p>
+                            <span className="inline-block mt-1 text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-orange-100 text-orange-700">
+                                {industry.labels.badgeLabel}
+                            </span>
                         </div>
                     ) : (
                         <div
@@ -484,6 +540,81 @@ const Layout = () => {
                 onInstallApp={handleInstallApp}
                 onLogout={handleLogout}
             />
+
+            {showPhoneModal && (
+                <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 print:hidden">
+                    <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-orange-100">
+                        <div className="bg-orange-600 p-5 text-white">
+                            <h3 className="text-lg font-extrabold">Complete Your 14-Day Free Trial Setup</h3>
+                            <p className="text-xs text-orange-100 mt-1">
+                                Add your Shop Name &amp; WhatsApp / Mobile number for receipts &amp; onboarding support.
+                            </p>
+                        </div>
+                        <form onSubmit={handleSaveOnboardingPhone} className="p-5 space-y-3.5">
+                            <div>
+                                <label className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Business Type</label>
+                                <div className="grid grid-cols-2 gap-2">
+                                    {BUSINESS_TYPES.map((bt) => (
+                                        <button
+                                            key={bt.id}
+                                            type="button"
+                                            onClick={() => setOnboardingBusinessType(bt.id)}
+                                            className={`text-left p-2 rounded-xl border transition ${
+                                                onboardingBusinessType === bt.id
+                                                    ? 'border-orange-600 bg-orange-50'
+                                                    : 'border-gray-200 bg-gray-50 hover:border-orange-300'
+                                            }`}
+                                        >
+                                            <p className={`text-xs font-bold ${onboardingBusinessType === bt.id ? 'text-orange-700' : 'text-gray-800'}`}>
+                                                {bt.shortLabel}
+                                            </p>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Shop / Business Name</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={onboardingShopName}
+                                    onChange={(e) => setOnboardingShopName(e.target.value)}
+                                    className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                                    placeholder="e.g. Sharma Kirana Mart"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Mobile / WhatsApp Number *</label>
+                                <input
+                                    type="tel"
+                                    required
+                                    autoFocus
+                                    value={onboardingPhone}
+                                    onChange={(e) => setOnboardingPhone(e.target.value)}
+                                    className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-orange-500 outline-none"
+                                    placeholder="e.g. 9876543210"
+                                />
+                            </div>
+                            <div className="pt-2 flex justify-end gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setPhonePromptDismissed(true)}
+                                    className="px-4 py-2 text-xs font-bold text-gray-500 hover:text-gray-800"
+                                >
+                                    Later
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingPhone}
+                                    className="px-5 py-2.5 bg-orange-600 hover:bg-orange-700 disabled:bg-orange-400 text-white rounded-xl text-sm font-bold shadow"
+                                >
+                                    {savingPhone ? 'Saving...' : 'Save & Start Billing'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

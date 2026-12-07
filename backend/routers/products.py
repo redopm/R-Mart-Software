@@ -245,6 +245,7 @@ def get_products(
             models.Product.name.ilike(f"%{search}%")
             | models.Product.barcode.ilike(f"%{search}%")
             | models.Product.sku.ilike(f"%{search}%")
+            | models.Product.salt_composition.ilike(f"%{search}%")
         )
     if category_id:
         query = query.filter(models.Product.category_id == category_id)

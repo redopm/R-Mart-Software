@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { auth } from '../firebase';
+import { auth, googleProvider } from '../firebase';
 import {
     signInWithEmailAndPassword,
     createUserWithEmailAndPassword,
+    signInWithPopup,
     sendPasswordResetEmail,
     signOut as firebaseSignOut,
     onAuthStateChanged,
@@ -88,26 +89,50 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
-    const signup = async (email, password, shopName) => {
+    const signup = async (email, password, shopName, phone, businessType = 'retail') => {
         try {
             await createUserWithEmailAndPassword(auth, email, password);
-            if (shopName && shopName.trim()) {
-                try {
-                    const prof = await api.get('/shop/profile');
-                    await api.put('/shop/profile', {
-                        ...prof.data,
-                        name: shopName.trim(),
-                        upi_merchant_name: shopName.trim(),
-                    });
-                    await refreshShopProfile();
-                } catch {}
-            }
+            const cleanType = ['retail', 'sweet_shop', 'restaurant', 'pharmacy'].includes(businessType)
+                ? businessType
+                : 'retail';
+            try {
+                const prof = await api.get('/shop/profile');
+                const cleanName = shopName?.trim() || prof.data?.name || 'My ChhotaShop';
+                const isSweet = cleanType === 'sweet_shop';
+                await api.put('/shop/profile', {
+                    ...prof.data,
+                    name: cleanName,
+                    upi_merchant_name: cleanName,
+                    phone: phone?.trim() || prof.data?.phone || '',
+                    business_type: cleanType,
+                    enable_token_slip: isSweet ? true : Boolean(prof.data?.enable_token_slip),
+                    token_counter_label: isSweet
+                        ? 'SWEET COUNTER DELIVERY'
+                        : prof.data?.token_counter_label || 'COUNTER / DELIVERY COPY',
+                });
+                await refreshShopProfile();
+            } catch {}
             return { success: true };
         } catch (error) {
             let msg = 'Registration failed.';
             if (error.code === 'auth/email-already-in-use') msg = 'This email is already registered. Please Sign In.';
             if (error.code === 'auth/weak-password') msg = 'Password must be at least 6 characters.';
             if (error.code === 'auth/invalid-email') msg = 'Invalid email format.';
+            return { success: false, error: msg };
+        }
+    };
+
+    const loginWithGoogle = async () => {
+        try {
+            await signInWithPopup(auth, googleProvider);
+            await refreshShopProfile();
+            return { success: true };
+        } catch (error) {
+            let msg = 'Google sign-in failed.';
+            if (error.code === 'auth/popup-closed-by-user') msg = 'Google sign-in popup was closed.';
+            if (error.code === 'auth/popup-blocked') msg = 'Popup blocked by browser. Please allow popups and try again.';
+            if (error.code === 'auth/operation-not-allowed') msg = 'Google Sign-In is not enabled in Firebase Console yet.';
+            if (error.code === 'auth/unauthorized-domain') msg = 'This domain is not authorized in Firebase Auth settings.';
             return { success: false, error: msg };
         }
     };
@@ -146,6 +171,7 @@ export const AuthProvider = ({ children }) => {
                 loading,
                 login,
                 signup,
+                loginWithGoogle,
                 resetPassword,
                 logout,
                 shopProfile,

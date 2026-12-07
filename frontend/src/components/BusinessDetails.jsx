@@ -22,6 +22,7 @@ import { useWeighingScale } from '../hooks/useWeighingScale';
 import { useBluetoothPrinter } from '../hooks/useBluetoothPrinter';
 import { startYearlySubscriptionCheckout } from '../utils/razorpay';
 import GettingStarted from './GettingStarted';
+import { BUSINESS_TYPES } from '../utils/industryConfig';
 
 const BusinessDetails = () => {
     const { shopProfile, refreshShopProfile } = useAuth();
@@ -80,6 +81,7 @@ const BusinessDetails = () => {
         receipt_footer: '*** THANK YOU VISIT AGAIN ***',
         enable_token_slip: false,
         token_counter_label: 'COUNTER / DELIVERY COPY',
+        business_type: 'retail',
     });
     const [savingProfile, setSavingProfile] = useState(false);
     const [profileMessage, setProfileMessage] = useState(null);
@@ -115,6 +117,7 @@ const BusinessDetails = () => {
                 receipt_footer: p.receipt_footer || '*** THANK YOU VISIT AGAIN ***',
                 enable_token_slip: Boolean(p.enable_token_slip),
                 token_counter_label: p.token_counter_label || 'COUNTER / DELIVERY COPY',
+                business_type: p.business_type || 'retail',
             });
             setBillingStatus(bRes.data);
         } catch (err) {
@@ -294,6 +297,34 @@ const BusinessDetails = () => {
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div className="sm:col-span-2">
+                            <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Business Type / Industry Mode</label>
+                            <div className="grid grid-cols-2 gap-2">
+                                {BUSINESS_TYPES.map((bt) => (
+                                    <button
+                                        key={bt.id}
+                                        type="button"
+                                        onClick={() =>
+                                            setProfileForm((prev) => ({
+                                                ...prev,
+                                                business_type: bt.id,
+                                                enable_token_slip: bt.id === 'sweet_shop' ? true : prev.enable_token_slip,
+                                            }))
+                                        }
+                                        className={`text-left p-2.5 rounded-xl border transition ${
+                                            profileForm.business_type === bt.id
+                                                ? 'border-orange-600 bg-orange-50 ring-1 ring-orange-200'
+                                                : 'border-gray-200 bg-gray-50 hover:border-orange-300'
+                                        }`}
+                                    >
+                                        <p className={`text-xs font-bold ${profileForm.business_type === bt.id ? 'text-orange-700' : 'text-gray-800'}`}>
+                                            {bt.shortLabel}
+                                        </p>
+                                        <p className="text-[10px] text-gray-500 mt-0.5 leading-tight">{bt.subtitle}</p>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
                         <div className="sm:col-span-2">
                             <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Store Name *</label>
                             <input

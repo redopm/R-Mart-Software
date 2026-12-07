@@ -27,8 +27,10 @@ import Expenses from './components/Expenses';
 import StaffAndLogs from './components/StaffAndLogs';
 import CashSessions from './components/CashSessions';
 import GettingStarted from './components/GettingStarted';
+import RestaurantTables from './components/RestaurantTables';
 import { useCart } from './context/CartContext';
 import { useAuth } from './context/AuthContext';
+import { getIndustryConfig } from './utils/industryConfig';
 
 function POSDashboard() {
     const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
@@ -39,6 +41,8 @@ function POSDashboard() {
     const searchInputRef = useRef(null);
 
     const { cartItems, saleType, toggleSaleType, clearCart } = useCart();
+    const { shopProfile } = useAuth();
+    const industry = getIndustryConfig(shopProfile?.business_type);
 
     const refreshHeldCount = useCallback(async () => {
         const count = await getHeldBillsCount();
@@ -176,13 +180,15 @@ function POSDashboard() {
                 >
                     <kbd className="font-bold text-gray-800 bg-gray-100 px-1.5 py-0.5 rounded border">F2</kbd> Search
                 </button>
-                <button
-                    type="button"
-                    onClick={toggleSaleType}
-                    className="hover:text-orange-600 flex items-center gap-1"
-                >
-                    <kbd className="font-bold text-gray-800 bg-gray-100 px-1.5 py-0.5 rounded border">F3</kbd> Retail/WS
-                </button>
+                {industry.showWholesale && (
+                    <button
+                        type="button"
+                        onClick={toggleSaleType}
+                        className="hover:text-orange-600 flex items-center gap-1"
+                    >
+                        <kbd className="font-bold text-gray-800 bg-gray-100 px-1.5 py-0.5 rounded border">F3</kbd> Retail/WS
+                    </button>
+                )}
                 <button
                     type="button"
                     onClick={handleHoldBill}
@@ -263,6 +269,7 @@ function App() {
                             <Route path="sales-orders" element={<RoleGuard allowed={['admin', 'inventory_manager']}><SalesOrders /></RoleGuard>} />
                             <Route path="picklists" element={<RoleGuard allowed={['admin', 'inventory_manager']}><Picklists /></RoleGuard>} />
                             <Route path="sales" element={<RoleGuard allowed={['admin', 'cashier']}><SalesHistory /></RoleGuard>} />
+                            <Route path="tables" element={<RoleGuard allowed={['admin', 'cashier']}><RestaurantTables /></RoleGuard>} />
                             <Route path="sessions" element={<RoleGuard allowed={['admin', 'cashier']}><CashSessions /></RoleGuard>} />
                             <Route path="payments" element={<RoleGuard allowed={['admin', 'cashier']}><Payments /></RoleGuard>} />
                             <Route path="reports" element={<RoleGuard allowed={['admin']}><Reports /></RoleGuard>} />

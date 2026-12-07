@@ -297,6 +297,20 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                                 <span className="w-1/2 text-right">{formattedDate} {formattedTime}</span>
                                 <span className="w-1/2 mt-1">Type: {(sale?.sale_type || 'retail').toUpperCase()}</span>
                                 <span className="w-1/2 text-right mt-1">Mode: {sale?.payment_mode}</span>
+                                {(sale?.table_number || sale?.order_type) && (
+                                    <span className="w-full mt-1 font-bold text-orange-800">
+                                        {sale?.table_number ? `Table: ${sale.table_number}` : 'Order'}
+                                        {sale?.order_type ? ` (${String(sale.order_type).replace('_', ' ').toUpperCase()})` : ''}
+                                        {sale?.kot_number ? ` • KOT #${sale.kot_number}` : ''}
+                                    </span>
+                                )}
+                                {(sale?.patient_name || sale?.doctor_name) && (
+                                    <span className="w-full mt-1 font-semibold text-sky-900">
+                                        {sale?.patient_name ? `Patient: ${sale.patient_name}` : ''}
+                                        {sale?.patient_name && sale?.doctor_name ? ' | ' : ''}
+                                        {sale?.doctor_name ? `Doctor: ${sale.doctor_name}` : ''}
+                                    </span>
+                                )}
                                 {(sale?.customer?.name || whatsappPhone) && (
                                     <span className="w-full mt-1">
                                         Cust: {sale?.customer?.name || 'Customer'} {whatsappPhone ? `(${whatsappPhone})` : ''}
@@ -508,6 +522,20 @@ const InvoiceViewer = ({ sale, shopProfile, onClose, afterCloseLabel = 'Done / N
                                         </p>
                                         {(sale?.customer?.phone_number || whatsappPhone) && (
                                             <p className="text-gray-600">Phone: {sale?.customer?.phone_number || whatsappPhone}</p>
+                                        )}
+                                        {(sale?.patient_name || sale?.doctor_name) && (
+                                            <p className="text-sky-800 font-semibold mt-0.5">
+                                                {sale?.patient_name ? `Patient: ${sale.patient_name}` : ''}
+                                                {sale?.patient_name && sale?.doctor_name ? ' • ' : ''}
+                                                {sale?.doctor_name ? `Prescribed By: ${sale.doctor_name}` : ''}
+                                            </p>
+                                        )}
+                                        {(sale?.table_number || sale?.kot_number) && (
+                                            <p className="text-orange-700 font-semibold mt-0.5">
+                                                {sale?.table_number ? `Table: ${sale.table_number}` : ''}
+                                                {sale?.order_type ? ` (${String(sale.order_type).replace('_', ' ').toUpperCase()})` : ''}
+                                                {sale?.kot_number ? ` • KOT #${sale.kot_number}` : ''}
+                                            </p>
                                         )}
                                     </div>
                                     {sale?.customer && (

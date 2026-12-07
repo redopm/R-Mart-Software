@@ -1191,6 +1191,149 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertNotIn("NewPass@77", pw_logs[0]["details"])
             self.assertNotIn("Shop@2026", str(logs))
 
+    def test_12_industry_modes_restaurant_kot_and_pharmacy(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_rest = self._auth_header("uRestA", "dhaba@test.com")
+            hdr_med = self._auth_header("uMedB", "chemist@test.com")
+
+            # 1. Switch Shop A to Restaurant -> auto-seeds T1..T6 tables
+            prof_rest = self.client.put(
+                "/api/shop/profile",
+                headers=hdr_rest,
+                json={"name": "Royal Spice Cafe", "business_type": "restaurant"},
+            )
+            self.assertEqual(prof_rest.status_code, 200)
+            self.assertEqual(prof_rest.json()["business_type"], "restaurant")
+
+            tables = self.client.get("/api/tables/", headers=hdr_rest).json()
+            self.assertEqual(len(tables), 6)
+            t1_id = tables[0]["id"]
+
+            # Create two dishes
+            paneer = self.client.post(
+                "/api/products/",
+                headers=hdr_rest,
+                json={"name": "Paneer Tikka", "food_type": "veg", "retail_price": 240.0, "gst_rate": 5.0, "stock_qty": 50},
+            ).json()
+            naan = self.client.post(
+                "/api/products/",
+                headers=hdr_rest,
+                json={"name": "Butter Naan", "food_type": "veg", "retail_price": 45.0, "gst_rate": 5.0, "stock_qty": 100},
+            ).json()
+
+            # Save initial running order on T1 -> status occupied
+            upd1 = self.client.put(
+                f"/api/tables/{t1_id}/order",
+                headers=hdr_rest,
+                json={
+                    "order_type": "dine_in",
+                    "guest_name": "Arjun",
+                    "items": [
+                        {"product_id": paneer["id"], "quantity": 1, "note": "Less spicy"},
+                        {"product_id": naan["id"], "quantity": 2},
+                    ],
+                },
+            )
+            self.assertEqual(upd1.status_code, 200)
+            self.assertEqual(upd1.json()["status"], "occupied")
+            self.assertEqual(upd1.json()["running_total"], 330.0)
+            self.assertEqual(upd1.json()["pending_kot_count"], 2)
+
+            # Issue KOT #1 -> only newly ordered items sent
+            kot1 = self.client.post(f"/api/tables/{t1_id}/kot", headers=hdr_rest, json={"reprint_all": False})
+            self.assertEqual(kot1.status_code, 200)
+            self.assertEqual(kot1.json()["kot_number"], 1)
+            self.assertEqual(len(kot1.json()["items"]), 2)
+
+            # Calling KOT again immediately fails because 0 unsent delta
+            self.assertEqual(self.client.post(f"/api/tables/{t1_id}/kot", headers=hdr_rest, json={"reprint_all": False}).status_code, 400)
+
+            # Add 2 more Butter Naans -> KOT #2 must ONLY include delta quantity = 2
+            self.client.put(
+                f"/api/tables/{t1_id}/order",
+                headers=hdr_rest,
+                json={
+                    "order_type": "dine_in",
+                    "guest_name": "Arjun",
+                    "items": [
+                        {"product_id": paneer["id"], "quantity": 1, "note": "Less spicy"},
+                        {"product_id": naan["id"], "quantity": 4},
+                    ],
+                },
+            )
+            kot2 = self.client.post(f"/api/tables/{t1_id}/kot", headers=hdr_rest, json={"reprint_all": False})
+            self.assertEqual(kot2.status_code, 200)
+            self.assertEqual(kot2.json()["kot_number"], 2)
+            self.assertEqual(len(kot2.json()["items"]), 1)
+            self.assertEqual(kot2.json()["items"][0]["quantity"], 2.0)
+
+            # Cross-tenant Shop B cannot access Shop A's table
+            self.assertEqual(self.client.get("/api/shop/profile", headers=hdr_med).status_code, 200)
+            self.assertEqual(self.client.put(f"/api/tables/{t1_id}/order", headers=hdr_med, json={"items": []}).status_code, 404)
+            self.assertEqual(self.client.post(f"/api/tables/{t1_id}/clear", headers=hdr_med).status_code, 404)
+
+            # Settle Sale with table metadata & clear T1
+            rest_sale = self.client.post(
+                "/api/sales/",
+                headers=hdr_rest,
+                json={
+                    "sale_type": "retail",
+                    "payment_mode": "UPI",
+                    "order_type": "dine_in",
+                    "table_number": "T1",
+                    "kot_number": 2,
+                    "items": [
+                        {"product_id": paneer["id"], "quantity": 1},
+                        {"product_id": naan["id"], "quantity": 4},
+                    ],
+                },
+            )
+            self.assertEqual(rest_sale.status_code, 200)
+            self.assertEqual(rest_sale.json()["table_number"], "T1")
+            self.assertEqual(rest_sale.json()["kot_number"], 2)
+            cleared = self.client.post(f"/api/tables/{t1_id}/clear?settled=true", headers=hdr_rest)
+            self.assertEqual(cleared.status_code, 200)
+            self.assertEqual(cleared.json()["status"], "available")
+
+            # 2. Switch Shop B to Pharmacy -> salt_composition search + doctor/patient billing
+            self.client.put(
+                "/api/shop/profile",
+                headers=hdr_med,
+                json={"name": "Apollo Care Chemist", "business_type": "pharmacy"},
+            )
+            dolo = self.client.post(
+                "/api/products/",
+                headers=hdr_med,
+                json={
+                    "name": "Dolo 650 Strip",
+                    "salt_composition": "Paracetamol IP 650mg",
+                    "retail_price": 33.0,
+                    "gst_rate": 5.0,
+                    "stock_qty": 100,
+                },
+            )
+            self.assertEqual(dolo.status_code, 200)
+            self.assertEqual(dolo.json()["salt_composition"], "Paracetamol IP 650mg")
+
+            salt_search = self.client.get("/api/products/?search=Paracetamol", headers=hdr_med).json()
+            self.assertEqual(len(salt_search), 1)
+            self.assertEqual(salt_search[0]["name"], "Dolo 650 Strip")
+
+            rx_sale = self.client.post(
+                "/api/sales/",
+                headers=hdr_med,
+                json={
+                    "sale_type": "retail",
+                    "payment_mode": "Cash",
+                    "patient_name": "Ramesh Kumar",
+                    "doctor_name": "Dr. S. K. Verma",
+                    "items": [{"product_id": dolo.json()["id"], "quantity": 2}],
+                },
+            )
+            self.assertEqual(rx_sale.status_code, 200)
+            self.assertEqual(rx_sale.json()["patient_name"], "Ramesh Kumar")
+            self.assertEqual(rx_sale.json()["doctor_name"], "Dr. S. K. Verma")
+
 
 if __name__ == "__main__":
     unittest.main()
