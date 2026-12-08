@@ -407,6 +407,8 @@ REPORT_CATALOG_META = [
     {"id": "vendor_payables", "title": "Vendor Payable Summary", "category": "Receivables & Payables", "description": "Vendor bills count, billed total, amount paid & balance due"},
     {"id": "purchases_by_vendor", "title": "Purchases by Vendor", "category": "Receivables & Payables", "description": "Purchase order volume & open PO count per supplier"},
     {"id": "invoice_register", "title": "GST Invoice Register", "category": "GST & Compliance", "description": "Line-by-line invoice register with IGST flag, discount & final total"},
+    {"id": "schedule_h_register", "title": "Schedule H / Rx Drug Register", "category": "Pharmacy & Compliance", "description": "Prescription sales log with Patient Name, Doctor Name, Medicine, Salt & Qty"},
+    {"id": "expiry_return_tracker", "title": "Expiry & Near-Expiry Return Tracker", "category": "Pharmacy & Compliance", "description": "Expired and 30-day expiring batches with stock value for supplier return claims"},
 ]
 
 
@@ -970,6 +972,87 @@ def _build_report_data(db: Session, shop_id: int, report_id: str, start_date: da
         totals = {
             "po_count": sum(r["po_count"] for r in rows),
             "total_ordered": round(sum(r["total_ordered"] for r in rows), 2),
+        }
+
+    elif report_id == "schedule_h_register":
+        columns = [
+            {"key": "date", "label": "Date", "align": "left", "format": "text"},
+            {"key": "invoice", "label": "Invoice #", "align": "left", "format": "text"},
+            {"key": "patient_name", "label": "Patient Name", "align": "left", "format": "text"},
+            {"key": "doctor_name", "label": "Prescribing Doctor", "align": "left", "format": "text"},
+            {"key": "medicine", "label": "Medicine", "align": "left", "format": "text"},
+            {"key": "salt", "label": "Salt / Composition", "align": "left", "format": "text"},
+            {"key": "qty", "label": "Qty", "align": "right", "format": "number"},
+        ]
+        rx_sales = (
+            db.query(models.Sale)
+            .options(joinedload(models.Sale.items).joinedload(models.SaleItem.product))
+            .filter(
+                models.Sale.shop_id == shop_id,
+                models.Sale.created_at >= start_dt,
+                models.Sale.created_at <= end_dt,
+            )
+            .order_by(models.Sale.created_at.desc())
+            .all()
+        )
+        for s in rx_sales:
+            p_name = (getattr(s, "patient_name", None) or "").strip()
+            d_name = (getattr(s, "doctor_name", None) or "").strip()
+            for item in s.items:
+                prod = item.product
+                salt = (getattr(prod, "salt_composition", None) or "").strip() if prod else ""
+                if p_name or d_name or salt:
+                    rows.append({
+                        "date": s.created_at.date().isoformat() if s.created_at else "",
+                        "invoice": getattr(s, "invoice_no", None) or f"#{s.id}",
+                        "patient_name": p_name or "Walk-in",
+                        "doctor_name": d_name or "—",
+                        "medicine": prod.name if prod else f"Item #{item.product_id}",
+                        "salt": salt or "—",
+                        "qty": round(float(item.quantity or 0.0), 3),
+                    })
+        totals = {"rows": len(rows), "qty": round(sum(r["qty"] for r in rows), 2)}
+
+    elif report_id == "expiry_return_tracker":
+        columns = [
+            {"key": "product", "label": "Item / Medicine", "align": "left", "format": "text"},
+            {"key": "batch_number", "label": "Batch #", "align": "left", "format": "text"},
+            {"key": "expiry_date", "label": "Expiry Date", "align": "left", "format": "text"},
+            {"key": "days_to_expiry", "label": "Days Left", "align": "right", "format": "number"},
+            {"key": "status", "label": "Claim Status", "align": "left", "format": "text"},
+            {"key": "qty", "label": "Qty in Stock", "align": "right", "format": "number"},
+            {"key": "stock_value", "label": "Claim Value", "align": "right", "format": "currency"},
+        ]
+        today_dt = datetime.date.today()
+        cutoff_dt = today_dt + datetime.timedelta(days=30)
+        batches = (
+            db.query(models.Batch)
+            .options(joinedload(models.Batch.product))
+            .filter(
+                models.Batch.shop_id == shop_id,
+                models.Batch.quantity > 0,
+                models.Batch.expiry_date.isnot(None),
+                models.Batch.expiry_date <= cutoff_dt,
+            )
+            .order_by(models.Batch.expiry_date.asc())
+            .all()
+        )
+        for b in batches:
+            days_left = (b.expiry_date - today_dt).days if b.expiry_date else 0
+            unit_cost = float(getattr(b, "cost_price", None) or (b.product.cost_price if b.product else 0.0) or 0.0)
+            qty = float(b.quantity or 0.0)
+            rows.append({
+                "product": b.product.name if b.product else f"Product #{b.product_id}",
+                "batch_number": b.batch_number or "—",
+                "expiry_date": b.expiry_date.isoformat() if b.expiry_date else "",
+                "days_to_expiry": days_left,
+                "status": "EXPIRED" if days_left < 0 else "EXPIRING SOON",
+                "qty": round(qty, 3),
+                "stock_value": round(qty * unit_cost, 2),
+            })
+        totals = {
+            "qty": round(sum(r["qty"] for r in rows), 2),
+            "stock_value": round(sum(r["stock_value"] for r in rows), 2),
         }
 
     return {

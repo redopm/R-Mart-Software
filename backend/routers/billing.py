@@ -19,8 +19,10 @@ from utils.plan_limits import (
     count_open_registers,
     count_active_locations,
 )
+from utils.mailer import send_payment_receipt_email
 
 router = APIRouter(prefix="/api/billing", tags=["Subscription Billing"])
+payment_webhook_router = APIRouter(prefix="/api/payment", tags=["Razorpay Webhook Alias"])
 
 
 def _get_razorpay_config():
@@ -292,29 +294,26 @@ def verify_razorpay_payment(
     return get_billing_status(db=db, current_user=current_user)
 
 
-@router.post("/webhook")
-async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
-    """Idempotent Razorpay webhook listener for payment.captured / order.paid."""
+def _process_razorpay_webhook_body(body: bytes, signature: str, db: Session):
+    """Idempotent Razorpay webhook processor handling captured, paid, failed, and refunded events."""
     _, _, webhook_secret, _ = _get_razorpay_config()
     if not webhook_secret:
         raise HTTPException(status_code=503, detail="RAZORPAY_WEBHOOK_SECRET not configured")
 
-    body = await request.body()
-    signature = request.headers.get("X-Razorpay-Signature", "")
     expected_sig = hmac.new(webhook_secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-
-    if not hmac.compare_digest(expected_sig, signature):
+    if not hmac.compare_digest(expected_sig, signature or ""):
         raise HTTPException(status_code=400, detail="Invalid webhook signature")
 
     event = json.loads(body.decode("utf-8"))
     event_type = event.get("event", "")
+    payload = event.get("payload", {})
+    payment_entity = payload.get("payment", {}).get("entity", {})
+    order_entity = payload.get("order", {}).get("entity", {})
+    refund_entity = payload.get("refund", {}).get("entity", {})
 
     if event_type in ("payment.captured", "order.paid"):
-        payment_entity = event.get("payload", {}).get("payment", {}).get("entity", {})
-        order_entity = event.get("payload", {}).get("order", {}).get("entity", {})
         order_id = payment_entity.get("order_id") or order_entity.get("id")
         payment_id = payment_entity.get("id")
-
         if order_id:
             record = (
                 db.query(models.SubscriptionPayment)
@@ -329,8 +328,64 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
                 if shop:
                     _activate_subscription(db, shop, record.plan_code)
                 db.commit()
+                if shop:
+                    try:
+                        send_payment_receipt_email(shop, record)
+                    except Exception:
+                        pass
 
-    return {"status": "ok"}
+    elif event_type == "payment.failed":
+        order_id = payment_entity.get("order_id") or order_entity.get("id")
+        payment_id = payment_entity.get("id")
+        if order_id:
+            record = (
+                db.query(models.SubscriptionPayment)
+                .filter(models.SubscriptionPayment.razorpay_order_id == order_id)
+                .first()
+            )
+            if record and record.status == "created":
+                record.status = "failed"
+                if payment_id:
+                    record.razorpay_payment_id = payment_id
+                db.commit()
+
+    elif event_type == "refund.processed":
+        payment_id = refund_entity.get("payment_id") or payment_entity.get("id")
+        order_id = payment_entity.get("order_id")
+        record = None
+        if payment_id:
+            record = (
+                db.query(models.SubscriptionPayment)
+                .filter(models.SubscriptionPayment.razorpay_payment_id == payment_id)
+                .first()
+            )
+        if not record and order_id:
+            record = (
+                db.query(models.SubscriptionPayment)
+                .filter(models.SubscriptionPayment.razorpay_order_id == order_id)
+                .first()
+            )
+        if record:
+            record.status = "refunded"
+            db.commit()
+
+    return {"status": "ok", "event": event_type}
+
+
+@router.post("/webhook")
+async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
+    """Idempotent Razorpay webhook listener at /api/billing/webhook."""
+    body = await request.body()
+    signature = request.headers.get("X-Razorpay-Signature", "")
+    return _process_razorpay_webhook_body(body, signature, db)
+
+
+@payment_webhook_router.post("/webhook")
+async def razorpay_payment_webhook_alias(request: Request, db: Session = Depends(get_db)):
+    """Idempotent Razorpay webhook listener at /api/payment/webhook."""
+    body = await request.body()
+    signature = request.headers.get("X-Razorpay-Signature", "")
+    return _process_razorpay_webhook_body(body, signature, db)
 
 
 @router.get("/payments/{payment_id}/invoice", response_model=schemas.SubscriptionInvoiceResponse)

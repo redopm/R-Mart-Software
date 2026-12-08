@@ -1030,10 +1030,10 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(ob_done["completed_count"], 6)
             self.assertEqual(ob_done["progress_pct"], 100)
 
-            # 5. All Reports Hub (16 reports) + CSV + RBAC check
+            # 5. All Reports Hub (18 reports) + CSV + RBAC check
             cat_meta = self.client.get("/api/reports/catalog", headers=hdr_admin)
             self.assertEqual(cat_meta.status_code, 200)
-            self.assertEqual(len(cat_meta.json()), 16)
+            self.assertEqual(len(cat_meta.json()), 18)
             self.assertEqual(self.client.get("/api/reports/catalog", headers=hdr_cash).status_code, 403)
 
             for rid in (
@@ -1653,6 +1653,144 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
                 limited = self.client.get("/api/billing/status", headers=hdr_user)
                 self.assertEqual(limited.status_code, 429)
             main._RATE_BUCKETS.clear()
+
+    def test_18_razorpay_payment_webhook_and_pharmacy_reports(self):
+        import json as _json
+
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_rx = self._auth_header("uWhRx", "whrx@test.com")
+            hdr_founder = self._auth_header("uFounder2", "opmaury001@gmail.com")
+            prof = self.client.get("/api/shop/profile", headers=hdr_rx).json()
+            shop_id = prof["id"]
+
+            # Create two pending orders: one to capture & refund, one to fail
+            db = SessionLocal()
+            try:
+                db.add(models.SubscriptionPayment(
+                    shop_id=shop_id,
+                    razorpay_order_id="order_wh_cap_1",
+                    amount_paise=598800,
+                    plan_code="professional_annual",
+                    status="created",
+                ))
+                db.add(models.SubscriptionPayment(
+                    shop_id=shop_id,
+                    razorpay_order_id="order_wh_fail_2",
+                    amount_paise=29900,
+                    plan_code="standard_monthly",
+                    status="created",
+                ))
+                db.commit()
+            finally:
+                db.close()
+
+            wh_secret = "H!m_test_wh_secret"
+            with patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": wh_secret}):
+                def _post_wh(payload_dict, override_sig=None):
+                    raw = _json.dumps(payload_dict).encode("utf-8")
+                    sig = override_sig or hmac.new(wh_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+                    return self.client.post(
+                        "/api/payment/webhook",
+                        content=raw,
+                        headers={"X-Razorpay-Signature": sig, "Content-Type": "application/json"},
+                    )
+
+                # Invalid signature rejected with 400
+                bad = _post_wh({"event": "payment.captured"}, override_sig="deadbeef")
+                self.assertEqual(bad.status_code, 400)
+
+                # 1. payment.captured activates subscription
+                cap = _post_wh({
+                    "event": "payment.captured",
+                    "payload": {"payment": {"entity": {"id": "pay_wh_1", "order_id": "order_wh_cap_1"}}},
+                })
+                self.assertEqual(cap.status_code, 200)
+                st = self.client.get("/api/billing/status", headers=hdr_rx).json()
+                self.assertEqual(st["effective_status"], "active")
+                self.assertEqual(st["plan_type"], "professional_annual")
+
+                # 2. payment.failed marks created order failed
+                fl = _post_wh({
+                    "event": "payment.failed",
+                    "payload": {"payment": {"entity": {"id": "pay_wh_2", "order_id": "order_wh_fail_2"}}},
+                })
+                self.assertEqual(fl.status_code, 200)
+
+                # 3. refund.processed marks paid order refunded
+                rf = _post_wh({
+                    "event": "refund.processed",
+                    "payload": {"refund": {"entity": {"id": "rfnd_1", "payment_id": "pay_wh_1"}}},
+                })
+                self.assertEqual(rf.status_code, 200)
+
+                # 4. Super-Admin system health check
+                hl = self.client.get("/api/super-admin/system-health", headers=hdr_founder)
+                self.assertEqual(hl.status_code, 200)
+                self.assertEqual(hl.json()["db_integrity"], "ok")
+                self.assertTrue(hl.json()["razorpay_webhook_configured"])
+
+            db = SessionLocal()
+            try:
+                p1 = db.query(models.SubscriptionPayment).filter_by(razorpay_order_id="order_wh_cap_1").first()
+                p2 = db.query(models.SubscriptionPayment).filter_by(razorpay_order_id="order_wh_fail_2").first()
+                self.assertEqual(p1.status, "refunded")
+                self.assertEqual(p2.status, "failed")
+            finally:
+                db.close()
+
+            # 5. Pharmacy Schedule H Register & Expiry Return Tracker reports + CSV
+            med = self.client.post(
+                "/api/products/",
+                headers=hdr_rx,
+                json={
+                    "name": "Augmentin 625 Duo",
+                    "salt_composition": "Amoxycillin 500mg + Clavulanic Acid 125mg",
+                    "retail_price": 210.0,
+                    "cost_price": 150.0,
+                    "stock_qty": 20,
+                },
+            ).json()
+
+            near_exp = (datetime.date.today() + datetime.timedelta(days=10)).isoformat()
+            b_res = self.client.post(
+                f"/api/products/{med['id']}/batches/",
+                headers=hdr_rx,
+                json={
+                    "batch_number": "AUG-2026",
+                    "expiry_date": near_exp,
+                    "quantity": 10,
+                },
+            )
+            self.assertEqual(b_res.status_code, 200)
+
+            self.client.post(
+                "/api/sales/",
+                headers=hdr_rx,
+                json={
+                    "sale_type": "retail",
+                    "payment_mode": "Cash",
+                    "patient_name": "Suresh Verma",
+                    "doctor_name": "Dr. A. Nair",
+                    "items": [{"product_id": med["id"], "quantity": 2}],
+                },
+            )
+
+            sched_h = self.client.get("/api/reports/catalog/schedule_h_register", headers=hdr_rx)
+            self.assertEqual(sched_h.status_code, 200)
+            self.assertGreaterEqual(len(sched_h.json()["rows"]), 1)
+            self.assertEqual(sched_h.json()["rows"][0]["patient_name"], "Suresh Verma")
+
+            exp_ret = self.client.get("/api/reports/catalog/expiry_return_tracker", headers=hdr_rx)
+            self.assertEqual(exp_ret.status_code, 200)
+            self.assertGreaterEqual(len(exp_ret.json()["rows"]), 1)
+            self.assertEqual(exp_ret.json()["rows"][0]["batch_number"], "AUG-2026")
+
+            exp_csv = self.client.get(
+                "/api/reports/catalog/schedule_h_register?export_csv=true",
+                headers=hdr_rx,
+            )
+            self.assertEqual(exp_csv.status_code, 200)
+            self.assertIn("Suresh Verma", exp_csv.text)
 
 
 if __name__ == "__main__":

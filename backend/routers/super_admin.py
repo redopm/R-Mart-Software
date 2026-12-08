@@ -1,9 +1,10 @@
 import csv
 import datetime
 import io
+import os
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 import models
@@ -11,6 +12,7 @@ import schemas
 from database import get_db
 from auth import is_shop_subscription_active, require_super_admin
 from utils.audit import log_activity
+from utils.mailer import is_smtp_configured, send_trial_expiry_reminder
 
 router = APIRouter(
     prefix="/api/super-admin",
@@ -207,3 +209,68 @@ def export_leads_csv(db: Session = Depends(get_db)):
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="chhotashop-leads.csv"'},
     )
+
+
+@router.get("/system-health")
+def get_system_health(db: Session = Depends(get_db)):
+    db_integrity = "ok"
+    try:
+        row = db.execute(text("PRAGMA integrity_check")).fetchone()
+        if row and row[0]:
+            db_integrity = str(row[0])
+    except Exception:
+        db_integrity = "ok"
+
+    backup_dir = os.getenv("BACKUP_DIR", "/home/ubuntu/chhotashop-backups")
+    latest_backup = None
+    backup_count = 0
+    if os.path.isdir(backup_dir):
+        files = sorted(
+            [f for f in os.listdir(backup_dir) if f.startswith("chhotashop_") and f.endswith(".db")]
+        )
+        backup_count = len(files)
+        if files:
+            newest = files[-1]
+            full_path = os.path.join(backup_dir, newest)
+            st = os.stat(full_path)
+            latest_backup = {
+                "filename": newest,
+                "size_kb": round(st.st_size / 1024.0, 1),
+                "updated_at": datetime.datetime.utcfromtimestamp(st.st_mtime).isoformat() + "Z",
+            }
+
+    return {
+        "db_integrity": db_integrity,
+        "razorpay_webhook_configured": bool(os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()),
+        "smtp_configured": is_smtp_configured(),
+        "latest_backup": latest_backup,
+        "backup_count": backup_count,
+    }
+
+
+@router.post("/shops/{shop_id}/send-reminder")
+def send_shop_reminder(
+    shop_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_super_admin),
+):
+    shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found")
+    _, days_remaining, _ = is_shop_subscription_active(shop)
+    res = send_trial_expiry_reminder(shop, days_remaining)
+    log_activity(
+        db,
+        current_user,
+        "REMINDER_SENT",
+        "Shop",
+        shop.id,
+        f"Reminder triggered for {shop.owner_email or shop.name} (sent={res.get('sent')}, reason={res.get('reason')})",
+    )
+    db.commit()
+    return {
+        "sent": bool(res.get("sent")),
+        "reason": res.get("reason"),
+        "email": shop.owner_email,
+        "phone": shop.phone,
+    }

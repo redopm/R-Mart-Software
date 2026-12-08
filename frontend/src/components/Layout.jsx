@@ -33,6 +33,8 @@ import {
     PinOff,
     UtensilsCrossed,
     ShieldAlert,
+    AlertTriangle,
+    X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../firebase';
@@ -65,6 +67,7 @@ const Layout = () => {
     const [onboardingPhone, setOnboardingPhone] = useState('');
     const [onboardingBusinessType, setOnboardingBusinessType] = useState('retail');
     const [savingPhone, setSavingPhone] = useState(false);
+    const [expiryBannerDismissed, setExpiryBannerDismissed] = useState(false);
     const isExpanded = sidebarPinned || sidebarHovered || quickOpen;
     const industry = getIndustryConfig(shopProfile?.business_type);
 
@@ -526,6 +529,48 @@ const Layout = () => {
 
             {/* Main Content Area */}
             <main className="flex-1 flex flex-col overflow-hidden relative">
+                {subscription &&
+                    !expiryBannerDismissed &&
+                    (subscription.effective_status === 'expired' ||
+                        (subscription.effective_status === 'trialing' && (subscription.days_remaining ?? 99) <= 3)) && (
+                        <div
+                            className={`print:hidden px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 border-b ${
+                                subscription.effective_status === 'expired'
+                                    ? 'bg-red-600 text-white border-red-700'
+                                    : 'bg-amber-500 text-slate-950 border-amber-600'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2">
+                                <AlertTriangle size={15} className="shrink-0" />
+                                <span>
+                                    {subscription.effective_status === 'expired'
+                                        ? 'Your ChhotaShop trial/subscription has expired — renew now to continue billing & stock updates.'
+                                        : `Urgent Reminder: Only ${subscription.days_remaining} day(s) left in your ChhotaShop free trial.`}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/business?tab=subscription')}
+                                    className={`px-3 py-1 rounded-lg font-extrabold shadow-xs transition ${
+                                        subscription.effective_status === 'expired'
+                                            ? 'bg-white text-red-700 hover:bg-red-50'
+                                            : 'bg-slate-900 text-white hover:bg-black'
+                                    }`}
+                                >
+                                    Renew / Upgrade Plan →
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setExpiryBannerDismissed(true)}
+                                    className="opacity-75 hover:opacity-100 p-1"
+                                    title="Dismiss reminder"
+                                >
+                                    <X size={14} />
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 <Outlet />
             </main>
 

@@ -79,6 +79,11 @@ class Shop(Base):
     razorpay_subscription_id = Column(String, nullable=True)
     terms_accepted_at = Column(DateTime, nullable=True)
     terms_version = Column(String, nullable=True)
+    lead_status = Column(String, default="new")
+    followup_reason = Column(String, nullable=True)
+    last_contacted_at = Column(DateTime, nullable=True)
+    next_followup_at = Column(DateTime, nullable=True)
+    last_reminder_stage = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     users = relationship("User", back_populates="shop")

@@ -70,6 +70,7 @@ app.add_middleware(
 # Connect all 20 Routers
 app.include_router(shop.router)
 app.include_router(billing.router)
+app.include_router(billing.payment_webhook_router)
 app.include_router(expenses.router)
 app.include_router(staff.router)
 app.include_router(item_groups.router)

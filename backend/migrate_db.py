@@ -62,7 +62,18 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE shops ADD COLUMN terms_accepted_at DATETIME"))
             if "terms_version" not in sh_cols:
                 conn.execute(text("ALTER TABLE shops ADD COLUMN terms_version VARCHAR"))
+            if "lead_status" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN lead_status VARCHAR DEFAULT 'new'"))
+            if "followup_reason" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN followup_reason VARCHAR"))
+            if "last_contacted_at" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN last_contacted_at DATETIME"))
+            if "next_followup_at" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN next_followup_at DATETIME"))
+            if "last_reminder_stage" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN last_reminder_stage VARCHAR"))
             conn.execute(text("UPDATE shops SET business_type = 'retail' WHERE business_type IS NULL"))
+            conn.execute(text("UPDATE shops SET lead_status = 'new' WHERE lead_status IS NULL"))
 
         if "products" in existing_tables:
             prod_cols = {c["name"] for c in inspector.get_columns("products")}

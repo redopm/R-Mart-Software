@@ -1,6 +1,6 @@
 import os
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 
 # Load backend/.env if present
@@ -29,7 +29,16 @@ def _create_engine():
             print(f"Primary DATABASE_URL unavailable ({e.__class__.__name__}), using SQLite fallback")
 
     connect_args = {"check_same_thread": False} if SQLITE_URL.startswith("sqlite") else {}
-    return create_engine(SQLITE_URL, connect_args=connect_args)
+    eng = create_engine(SQLITE_URL, connect_args=connect_args)
+    if SQLITE_URL.startswith("sqlite"):
+        @event.listens_for(eng, "connect")
+        def _set_sqlite_wal_pragma(dbapi_connection, _connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL;")
+            cursor.execute("PRAGMA synchronous=NORMAL;")
+            cursor.execute("PRAGMA busy_timeout=30000;")
+            cursor.close()
+    return eng
 
 
 engine = _create_engine()

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
     ShieldAlert, Users, Crown, Clock, TrendingUp, Download,
     Phone, MessageCircle, Search, CalendarPlus, CheckCircle2, X, Store,
+    Mail, Server, Database,
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -15,7 +16,9 @@ const FILTERS = [
 
 export default function SuperAdmin() {
     const [overview, setOverview] = useState(null);
+    const [systemHealth, setSystemHealth] = useState(null);
     const [shops, setShops] = useState([]);
+    const [remindingId, setRemindingId] = useState(null);
     const [statusFilter, setStatusFilter] = useState('all');
     const [search, setSearch] = useState('');
     const [loading, setLoading] = useState(true);
@@ -32,12 +35,17 @@ export default function SuperAdmin() {
         setLoading(true);
         setError('');
         try {
-            const [ovRes, shRes] = await Promise.all([
+            const [ovRes, shRes, hlRes] = await Promise.allSettled([
                 api.get('/super-admin/overview'),
                 api.get('/super-admin/shops', { params: { status: statusFilter, search } }),
+                api.get('/super-admin/system-health'),
             ]);
-            setOverview(ovRes.data);
-            setShops(shRes.data || []);
+            if (ovRes.status === 'fulfilled') setOverview(ovRes.value.data);
+            if (shRes.status === 'fulfilled') setShops(shRes.value.data || []);
+            if (hlRes.status === 'fulfilled') setSystemHealth(hlRes.value.data);
+            if (ovRes.status === 'rejected' && shRes.status === 'rejected') {
+                setError(ovRes.reason?.response?.data?.detail || 'Super-Admin access denied or failed to load.');
+            }
         } catch (err) {
             setError(err.response?.data?.detail || 'Super-Admin access denied or failed to load.');
         } finally {
@@ -83,6 +91,24 @@ export default function SuperAdmin() {
         }
     };
 
+    const handleSendReminder = async (shop) => {
+        setRemindingId(shop.id);
+        try {
+            const res = await api.post(`/super-admin/shops/${shop.id}/send-reminder`);
+            if (res.data?.sent) {
+                alert(`Expiry reminder email sent to ${res.data.email || shop.name}!`);
+            } else {
+                alert(
+                    `Logged reminder for ${shop.owner_email || shop.name} (SMTP status: ${res.data?.reason || 'not configured'}). You can message them directly via WhatsApp/Call buttons.`
+                );
+            }
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Reminder failed');
+        } finally {
+            setRemindingId(null);
+        }
+    };
+
     const formatWaLink = (shop) => {
         const digits = String(shop.phone || '').replace(/\D/g, '');
         if (!digits) return null;
@@ -119,6 +145,45 @@ export default function SuperAdmin() {
             {error && (
                 <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm font-bold">
                     {error}
+                </div>
+            )}
+
+            {/* System, Webhook & Backup Health Bar */}
+            {systemHealth && (
+                <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+                    <div className="flex items-center gap-2 font-bold text-slate-700">
+                        <Database size={14} className="text-emerald-600" />
+                        DB Integrity:{' '}
+                        <span className={systemHealth.db_integrity === 'ok' ? 'text-emerald-700 uppercase' : 'text-red-600 uppercase'}>
+                            {systemHealth.db_integrity}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-2 font-bold text-slate-700">
+                        <Server size={14} className="text-blue-600" />
+                        Backups ({systemHealth.backup_count}):{' '}
+                        <span className="text-slate-900">
+                            {systemHealth.latest_backup
+                                ? `${systemHealth.latest_backup.filename} (${systemHealth.latest_backup.size_kb} KB)`
+                                : 'Local / Not Mounted'}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-2 font-bold text-slate-700">
+                        <CheckCircle2
+                            size={14}
+                            className={systemHealth.razorpay_webhook_configured ? 'text-emerald-600' : 'text-amber-500'}
+                        />
+                        Razorpay Webhook:{' '}
+                        <span className={systemHealth.razorpay_webhook_configured ? 'text-emerald-700' : 'text-amber-600'}>
+                            {systemHealth.razorpay_webhook_configured ? 'Configured' : 'Missing Secret'}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-2 font-bold text-slate-700">
+                        <Mail size={14} className={systemHealth.smtp_configured ? 'text-emerald-600' : 'text-slate-400'} />
+                        Email SMTP:{' '}
+                        <span className={systemHealth.smtp_configured ? 'text-emerald-700' : 'text-slate-500'}>
+                            {systemHealth.smtp_configured ? 'Ready' : 'Optional (Set SMTP_* in .env)'}
+                        </span>
+                    </div>
                 </div>
             )}
 
@@ -294,6 +359,15 @@ export default function SuperAdmin() {
                                                             <MessageCircle size={13} />
                                                         </a>
                                                     )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleSendReminder(s)}
+                                                        disabled={remindingId === s.id}
+                                                        className="p-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                                                        title="Send Expiry Email Reminder / Log Follow-Up"
+                                                    >
+                                                        <Mail size={13} />
+                                                    </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => {
