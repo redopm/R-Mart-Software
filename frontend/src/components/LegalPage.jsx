@@ -27,7 +27,7 @@ const DOCS = {
             },
             {
                 heading: '5. Limitation of Liability & Contact',
-                body: 'To the maximum extent permitted under Indian law, ChhotaShop is provided on an "as-is" and "as-available" basis. Our total aggregate liability for any claim shall not exceed the subscription fees paid by you in the preceding 12 months. For legal or account inquiries, contact ikkishprep@gmail.com.',
+                body: 'To the maximum extent permitted under Indian law, ChhotaShop is provided on an "as-is" and "as-available" basis. Our total aggregate liability for any claim shall not exceed the subscription fees paid by you in the preceding 12 months. For legal or account inquiries, contact chhotashop@gmail.com.',
             },
         ],
     },
@@ -55,7 +55,7 @@ const DOCS = {
             },
             {
                 heading: '5. Data Retention, Export & Deletion Rights',
-                body: 'You can export your GSTR-1 sales CSV and invoice records anytime from the dashboard. To request account closure or permanent personal data deletion under the DPDP Act, email ikkishprep@gmail.com from your registered owner email address.',
+                body: 'You can export your GSTR-1 sales CSV and invoice records anytime from the dashboard. To request account closure or permanent personal data deletion under the DPDP Act, email chhotashop@gmail.com from your registered owner email address.',
             },
         ],
     },
@@ -75,7 +75,7 @@ const DOCS = {
             },
             {
                 heading: '3. How to Request a Refund or Cancel',
-                body: 'Send an email to ikkishprep@gmail.com from your registered shop email with your Razorpay Payment ID / Order ID and shop name. Approved refunds are processed back to the original payment source within 5–7 business days via Razorpay.',
+                body: 'Send an email to chhotashop@gmail.com from your registered shop email with your Razorpay Payment ID / Order ID and shop name. Approved refunds are processed back to the original payment source within 5–7 business days via Razorpay.',
             },
             {
                 heading: '4. Cancellations After 7 Days & Add-Ons',
@@ -192,8 +192,8 @@ export default function LegalPage({ type = 'terms' }) {
                                 <p className="text-sm font-bold text-slate-900">Need Legal or Billing Clarification?</p>
                                 <p className="text-xs text-slate-600 mt-0.5">
                                     Write directly to our support team at{' '}
-                                    <a href="mailto:ikkishprep@gmail.com" className="text-blue-600 font-semibold hover:underline">
-                                        ikkishprep@gmail.com
+                                    <a href="mailto:chhotashop@gmail.com" className="text-blue-600 font-semibold hover:underline">
+                                        chhotashop@gmail.com
                                     </a>
                                 </p>
                             </div>

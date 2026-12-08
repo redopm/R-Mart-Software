@@ -30,7 +30,7 @@ const CheckoutModal = ({ onClose, overrideItems = null, tableContext = null, onS
         );
     }, [overrideItems, cartCtx.cartTotal]);
 
-    const UPIMerchantID = shopProfile?.upi_id || import.meta.env.VITE_UPI_ID || '9588038150@upi';
+    const UPIMerchantID = (shopProfile?.upi_id || '').trim();
     const UPIMerchantName =
         shopProfile?.upi_merchant_name ||
         shopProfile?.name ||
@@ -695,17 +695,31 @@ const CheckoutModal = ({ onClose, overrideItems = null, tableContext = null, onS
                     {/* UPI QR Code */}
                     {paymentMode === 'UPI' && (
                         <div className="flex flex-col items-center bg-gray-50 p-4 rounded-xl border border-gray-100">
-                            <p className="text-xs font-bold text-gray-600 mb-2">Scan to Pay via Any UPI App</p>
-                            <div className="bg-white p-2.5 rounded-xl shadow-sm border border-orange-100">
-                                <QRCodeSVG
-                                    value={`upi://pay?pa=${UPIMerchantID.toLowerCase()}&pn=${encodeURIComponent(UPIMerchantName)}&am=${netDueAfterCredit.toFixed(2)}&cu=INR`}
-                                    size={150}
-                                    level="M"
-                                    fgColor="#ea580c"
-                                />
-                            </div>
-                            <p className="mt-2 text-xl font-black text-orange-600">₹{netDueAfterCredit.toFixed(2)}</p>
-                            <p className="text-xs text-gray-500">VPA: {UPIMerchantID.toLowerCase()}</p>
+                            {UPIMerchantID ? (
+                                <>
+                                    <p className="text-xs font-bold text-gray-600 mb-2">Scan to Pay via Any UPI App</p>
+                                    <div className="bg-white p-2.5 rounded-xl shadow-sm border border-orange-100">
+                                        <QRCodeSVG
+                                            value={`upi://pay?pa=${UPIMerchantID.toLowerCase()}&pn=${encodeURIComponent(UPIMerchantName)}&am=${netDueAfterCredit.toFixed(2)}&cu=INR`}
+                                            size={150}
+                                            level="M"
+                                            fgColor="#ea580c"
+                                        />
+                                    </div>
+                                    <p className="mt-2 text-xl font-black text-orange-600">₹{netDueAfterCredit.toFixed(2)}</p>
+                                    <p className="text-xs text-gray-500">VPA: {UPIMerchantID.toLowerCase()}</p>
+                                </>
+                            ) : (
+                                <div className="text-center space-y-1 py-2">
+                                    <p className="text-xs font-bold text-amber-800">Shop UPI ID not set yet</p>
+                                    <p className="text-[11px] text-amber-700 leading-relaxed">
+                                        Add your own UPI VPA in Settings → Store &amp; Tax Profile to display your live UPI QR code.
+                                    </p>
+                                    <p className="text-base font-black text-orange-600 pt-1">
+                                        UPI Due: ₹{netDueAfterCredit.toFixed(2)}
+                                    </p>
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

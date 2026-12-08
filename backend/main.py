@@ -98,29 +98,46 @@ app.include_router(super_admin.router)
 
 
 _RATE_BUCKETS = defaultdict(deque)
+_AUTH_FAIL_BUCKETS = defaultdict(deque)
 _RATE_PREFIXES = ("/api/billing/", "/api/staff/", "/api/super-admin/")
 
 
 @app.middleware("http")
 async def security_and_rate_limit_middleware(request: Request, call_next):
     path = request.url.path
-    if os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true" and path.startswith(_RATE_PREFIXES):
-        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        client_ip = forwarded or (request.client.host if request.client else "unknown")
-        bucket_key = f"{client_ip}:{path.split('/')[2] if len(path.split('/')) > 2 else 'api'}"
-        limit = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
-        now = time.monotonic()
-        q = _RATE_BUCKETS[bucket_key]
-        while q and now - q[0] > 60.0:
-            q.popleft()
-        if len(q) >= limit:
+    rate_enabled = os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client_ip = forwarded or (request.client.host if request.client else "unknown")
+    now = time.monotonic()
+
+    if rate_enabled:
+        auth_q = _AUTH_FAIL_BUCKETS[client_ip]
+        while auth_q and now - auth_q[0] > 300.0:
+            auth_q.popleft()
+        auth_limit = int(os.getenv("AUTH_FAIL_LIMIT", "20"))
+        if len(auth_q) >= auth_limit:
             return JSONResponse(
                 status_code=429,
-                content={"detail": "Too many requests. Please wait a moment and try again."},
+                content={"detail": "Too many failed authentication attempts. Please wait 5 minutes."},
             )
-        q.append(now)
+
+        if path.startswith(_RATE_PREFIXES):
+            bucket_key = f"{client_ip}:{path.split('/')[2] if len(path.split('/')) > 2 else 'api'}"
+            limit = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
+            q = _RATE_BUCKETS[bucket_key]
+            while q and now - q[0] > 60.0:
+                q.popleft()
+            if len(q) >= limit:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Too many requests. Please wait a moment and try again."},
+                )
+            q.append(now)
 
     response = await call_next(request)
+    if rate_enabled and response.status_code == 401:
+        _AUTH_FAIL_BUCKETS[client_ip].append(time.monotonic())
+
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")

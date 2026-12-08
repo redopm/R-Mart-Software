@@ -5,6 +5,7 @@ import {
     createUserWithEmailAndPassword,
     signInWithPopup,
     sendPasswordResetEmail,
+    sendEmailVerification,
     signOut as firebaseSignOut,
     onAuthStateChanged,
 } from 'firebase/auth';
@@ -55,6 +56,7 @@ export const AuthProvider = ({ children }) => {
                     email: currentUser.email,
                     username: currentUser.email.split('@')[0],
                     role: 'cashier',
+                    emailVerified: Boolean(currentUser.emailVerified),
                 });
                 await refreshShopProfile();
             } else {
@@ -91,7 +93,8 @@ export const AuthProvider = ({ children }) => {
 
     const signup = async (email, password, shopName, phone, businessType = 'retail') => {
         try {
-            await createUserWithEmailAndPassword(auth, email, password);
+            const cred = await createUserWithEmailAndPassword(auth, email, password);
+            sendEmailVerification(cred.user).catch(() => {});
             const cleanType = ['retail', 'sweet_shop', 'restaurant', 'pharmacy'].includes(businessType)
                 ? businessType
                 : 'retail';
@@ -152,6 +155,29 @@ export const AuthProvider = ({ children }) => {
         await firebaseSignOut(auth);
     };
 
+    const resendVerificationEmail = async () => {
+        if (!auth.currentUser) return { success: false, error: 'Not signed in.' };
+        try {
+            await sendEmailVerification(auth.currentUser);
+            return { success: true };
+        } catch (error) {
+            return { success: false, error: error?.message || 'Could not send verification email.' };
+        }
+    };
+
+    const reloadAuthUser = async () => {
+        if (!auth.currentUser) return false;
+        try {
+            await auth.currentUser.reload();
+            await auth.currentUser.getIdToken(true);
+            const verified = Boolean(auth.currentUser.emailVerified);
+            setUser((prev) => (prev ? { ...prev, emailVerified: verified } : prev));
+            return verified;
+        } catch {
+            return false;
+        }
+    };
+
     const subscription = shopProfile
         ? {
               plan_type: shopProfile.plan_type,
@@ -176,6 +202,8 @@ export const AuthProvider = ({ children }) => {
                 loginWithGoogle,
                 resetPassword,
                 logout,
+                resendVerificationEmail,
+                reloadAuthUser,
                 shopProfile,
                 subscription,
                 refreshShopProfile,

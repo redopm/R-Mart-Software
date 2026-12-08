@@ -84,6 +84,8 @@ class Shop(Base):
     last_contacted_at = Column(DateTime, nullable=True)
     next_followup_at = Column(DateTime, nullable=True)
     last_reminder_stage = Column(String, nullable=True)
+    phone_verified_at = Column(DateTime, nullable=True)
+    welcome_email_sent_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     users = relationship("User", back_populates="shop")

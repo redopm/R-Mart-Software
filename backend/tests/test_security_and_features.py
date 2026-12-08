@@ -1792,6 +1792,114 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(exp_csv.status_code, 200)
             self.assertIn("Suresh Verma", exp_csv.text)
 
+    def test_19_followup_crm_reminders_wal_and_auth_lockout(self):
+        import send_expiry_reminders
+        from sqlalchemy import text
+
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_lead = self._auth_header("uCrmLead", "crmlead@test.com")
+            hdr_founder = self._auth_header("uFounder3", "opmaury001@gmail.com")
+            lead_shop = self.client.get("/api/shop/profile", headers=hdr_lead).json()
+            lead_id = lead_shop["id"]
+
+            # 1. Follow-up CRM update & CSV export
+            crm_res = self.client.patch(
+                f"/api/super-admin/shops/{lead_id}/lead",
+                headers=hdr_founder,
+                json={
+                    "lead_status": "price_objection",
+                    "followup_reason": "Asked for monthly billing demo",
+                    "next_followup_date": (datetime.date.today() + datetime.timedelta(days=2)).isoformat(),
+                },
+            )
+            self.assertEqual(crm_res.status_code, 200)
+            self.assertEqual(crm_res.json()["lead_status"], "price_objection")
+            self.assertEqual(crm_res.json()["followup_reason"], "Asked for monthly billing demo")
+
+            csv_out = self.client.get("/api/super-admin/leads.csv", headers=hdr_founder).text
+            self.assertIn("price_objection", csv_out)
+            self.assertIn("Asked for monthly billing demo", csv_out)
+
+            # 2. Daily reminder runner idempotency for 3d / 1d / expired stages
+            db = SessionLocal()
+            try:
+                s_row = db.query(models.Shop).filter(models.Shop.id == lead_id).first()
+                s_row.trial_ends_at = datetime.datetime.utcnow() + datetime.timedelta(days=2, hours=12)
+                s_row.subscription_status = "trialing"
+                s_row.last_reminder_stage = None
+                db.commit()
+
+                r1 = send_expiry_reminders.run_reminders(db)
+                self.assertGreaterEqual(r1["triggered"], 1)
+                db.refresh(s_row)
+                self.assertEqual(s_row.last_reminder_stage, "3d")
+
+                # Re-running immediately skips already-notified 3d shop
+                r2 = send_expiry_reminders.run_reminders(db)
+                self.assertEqual(r2["triggered"], 0)
+
+                # Verify SQLite WAL mode active
+                jm = db.execute(text("PRAGMA journal_mode")).fetchone()[0]
+                self.assertEqual(str(jm).lower(), "wal")
+            finally:
+                db.close()
+
+            # 3. Backend invalid-auth brute-force lockout -> 429
+            main._AUTH_FAIL_BUCKETS.clear()
+            with patch("auth.firebase_auth.verify_id_token", side_effect=Exception("bad token")):
+                with patch.dict(os.environ, {"AUTH_FAIL_LIMIT": "2"}):
+                    self.client.get("/api/shop/profile", headers={"Authorization": "Bearer bad1"})
+                    self.client.get("/api/shop/profile", headers={"Authorization": "Bearer bad2"})
+                    locked = self.client.get("/api/shop/profile", headers={"Authorization": "Bearer bad3"})
+                    self.assertEqual(locked.status_code, 429)
+            main._AUTH_FAIL_BUCKETS.clear()
+
+    def test_20_email_branding_welcome_and_firebase_phone_otp(self):
+        import schemas
+
+        self.assertEqual(schemas.SubscriptionInvoiceResponse.model_fields["supplier_email"].default, "chhotashop@gmail.com")
+
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_brand = self._auth_header("uBrandFounder", "chhotashop@gmail.com")
+            prof = self.client.get("/api/shop/profile", headers=hdr_brand)
+            self.assertEqual(prof.status_code, 200)
+            self.assertTrue(prof.json()["is_super_admin"])
+
+            hdr_otp = self._auth_header("uOtpShop", "otpshop@test.com")
+            self.client.get("/api/shop/profile", headers=hdr_otp)
+
+            # 1. accept-terms fires send_welcome_email once (idempotent)
+            with patch("routers.shop.send_welcome_email", return_value={"sent": True, "reason": "ok"}) as mock_welcome:
+                res1 = self.client.post("/api/shop/accept-terms", headers=hdr_otp, json={"terms_version": "2026-12"})
+                self.assertEqual(res1.status_code, 200)
+                self.assertTrue(res1.json()["welcome_email_sent"])
+                self.assertEqual(mock_welcome.call_count, 1)
+
+                res2 = self.client.post("/api/shop/accept-terms", headers=hdr_otp, json={"terms_version": "2026-12"})
+                self.assertEqual(res2.status_code, 200)
+                self.assertFalse(res2.json()["welcome_email_sent"])
+                self.assertEqual(mock_welcome.call_count, 1)
+
+            # 2. verify-phone rejects tokens lacking Firebase phone_number claim (400)
+            no_phone = self.client.post("/api/shop/verify-phone", headers=hdr_otp, json={})
+            self.assertEqual(no_phone.status_code, 400)
+
+        # 3. verify-phone accepts cryptographically verified Firebase phone_number token claim
+        def _mock_with_phone(token):
+            if token == "firebase-otp-token":
+                return {"uid": "uOtpShop", "email": "otpshop@test.com", "phone_number": "+919876543210"}
+            return self._mock_verify(token)
+
+        with patch("auth.firebase_auth.verify_id_token", side_effect=_mock_with_phone):
+            ok_phone = self.client.post(
+                "/api/shop/verify-phone",
+                headers=self._auth_header("uOtpShop", "otpshop@test.com"),
+                json={"phone_id_token": "firebase-otp-token"},
+            )
+            self.assertEqual(ok_phone.status_code, 200)
+            self.assertEqual(ok_phone.json()["phone"], "+919876543210")
+            self.assertIsNotNone(ok_phone.json()["phone_verified_at"])
+
 
 if __name__ == "__main__":
     unittest.main()

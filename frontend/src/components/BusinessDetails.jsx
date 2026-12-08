@@ -31,6 +31,7 @@ import { useBluetoothPrinter } from '../hooks/useBluetoothPrinter';
 import { startSubscriptionCheckout } from '../utils/razorpay';
 import { PLANS, ADDONS, calculatePlanTotal } from '../utils/plans';
 import GettingStarted from './GettingStarted';
+import PhoneVerifyWidget from './PhoneVerifyWidget';
 import { BUSINESS_TYPES } from '../utils/industryConfig';
 
 const BusinessDetails = () => {
@@ -248,7 +249,7 @@ const BusinessDetails = () => {
                         </tr>
                     </tbody>
                 </table>
-                <p style="font-size:11px;color:#64748b;margin-top:24px;">Computer-generated SaaS Subscription Tax Invoice. For support write to ikkishprep@gmail.com.</p>
+                <p style="font-size:11px;color:#64748b;margin-top:24px;">Computer-generated SaaS Subscription Tax Invoice. For support write to chhotashop@gmail.com.</p>
                 </body></html>`);
             win.document.close();
         } catch (err) {
@@ -515,6 +516,14 @@ const BusinessDetails = () => {
                                 className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
                             />
                         </div>
+                        <PhoneVerifyWidget
+                            initialPhone={profileForm.phone}
+                            verifiedAt={shopProfile?.phone_verified_at}
+                            onVerified={async () => {
+                                await refreshShopProfile();
+                                await loadDetails();
+                            }}
+                        />
                         <div>
                             <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">GSTIN</label>
                             <input
@@ -587,7 +596,7 @@ const BusinessDetails = () => {
                                     type="text"
                                     value={profileForm.upi_id}
                                     onChange={(e) => setProfileForm({ ...profileForm, upi_id: e.target.value })}
-                                    placeholder="e.g. 9588038150@upi"
+                                    placeholder="e.g. yourshop@okaxis"
                                     className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm focus:ring-2 focus:ring-orange-500 outline-none"
                                 />
                             </div>

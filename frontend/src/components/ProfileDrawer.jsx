@@ -42,7 +42,7 @@ const ProfileDrawer = ({
 
     if (!isOpen) return null;
 
-    const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL || 'ikkishprep@gmail.com';
+    const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL || 'chhotashop@gmail.com';
     const supportWhatsapp = (import.meta.env.VITE_SUPPORT_WHATSAPP || '919588038150').replace(/\D/g, '');
     const supportPhone = import.meta.env.VITE_SUPPORT_PHONE || '+91 95880 38150';
     const isAdmin = (user?.role || 'cashier') === 'admin';
@@ -138,8 +138,8 @@ const ProfileDrawer = ({
                             {status === 'active'
                                 ? `Active plan • ${daysLeft} days remaining`
                                 : status === 'expired'
-                                ? 'Renew yearly license (₹2,999/yr) to continue billing & stock writes.'
-                                : `Premium Trial expires in ${daysLeft} days • Upgrade anytime for ₹2,999/yr`}
+                                ? 'Renew your plan (from ₹249/mo) to continue billing & stock writes.'
+                                : `Free Trial expires in ${daysLeft} days • Upgrade anytime (from ₹249/mo)`}
                         </p>
                         {isAdmin && (
                             <button

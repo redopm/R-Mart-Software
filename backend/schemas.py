@@ -63,6 +63,8 @@ class ShopProfileResponse(ShopProfileUpdate):
     subscription_ends_at: Optional[datetime] = None
     terms_accepted_at: Optional[datetime] = None
     terms_version: Optional[str] = None
+    phone_verified_at: Optional[datetime] = None
+    welcome_email_sent_at: Optional[datetime] = None
     is_super_admin: bool = False
     yearly_price_inr: int = 2999
     razorpay_configured: bool = False
@@ -75,6 +77,10 @@ class ShopProfileResponse(ShopProfileUpdate):
 
 class TermsAcceptRequest(BaseModel):
     terms_version: str = "2026-12"
+
+
+class PhoneVerifyRequest(BaseModel):
+    phone_id_token: Optional[str] = None
 
 
 class SubscriptionPaymentResponse(BaseModel):
@@ -124,7 +130,7 @@ class SubscriptionInvoiceResponse(BaseModel):
     paid_at: Optional[datetime] = None
     sac_code: str = "998314"
     supplier_name: str = "Ikkish Tech (ChhotaShop POS & ERP)"
-    supplier_email: str = "ikkishprep@gmail.com"
+    supplier_email: str = "chhotashop@gmail.com"
     supplier_address: str = "pos.ikkish.in • India"
     customer_shop_name: str
     customer_email: Optional[str] = None
@@ -1094,3 +1100,10 @@ class SuperAdminExtendRequest(BaseModel):
     days: int = Field(ge=1, le=365)
     plan_type: Optional[str] = None
     note: Optional[str] = None
+
+
+class SuperAdminLeadUpdateRequest(BaseModel):
+    lead_status: Optional[str] = None
+    followup_reason: Optional[str] = None
+    next_followup_date: Optional[date] = None
+    mark_contacted: bool = True

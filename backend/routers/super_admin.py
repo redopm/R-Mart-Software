@@ -21,6 +21,28 @@ router = APIRouter(
 )
 
 
+VALID_LEAD_STATUSES = {
+    "new",
+    "called",
+    "demo_scheduled",
+    "price_objection",
+    "feature_missing",
+    "not_interested",
+    "converted",
+}
+
+
+def _compute_reminder_stage(effective_status: str, days_remaining: int) -> Optional[str]:
+    if effective_status == "expired":
+        return "expired"
+    if effective_status == "trialing":
+        if days_remaining <= 1:
+            return "1d"
+        if days_remaining <= 3:
+            return "3d"
+    return None
+
+
 def _shop_metrics(db: Session, shop: models.Shop) -> dict:
     is_active, days_remaining, effective_status = is_shop_subscription_active(shop)
     active_users = (
@@ -53,6 +75,13 @@ def _shop_metrics(db: Session, shop: models.Shop) -> dict:
         "days_remaining": days_remaining,
         "terms_accepted_at": shop.terms_accepted_at.isoformat() if shop.terms_accepted_at else None,
         "terms_version": shop.terms_version,
+        "phone_verified_at": shop.phone_verified_at.isoformat() if getattr(shop, "phone_verified_at", None) else None,
+        "lead_status": getattr(shop, "lead_status", None) or "new",
+        "followup_reason": getattr(shop, "followup_reason", None),
+        "last_contacted_at": shop.last_contacted_at.isoformat() if getattr(shop, "last_contacted_at", None) else None,
+        "next_followup_at": shop.next_followup_at.date().isoformat() if getattr(shop, "next_followup_at", None) else None,
+        "last_reminder_stage": getattr(shop, "last_reminder_stage", None),
+        "reminder_stage_due": _compute_reminder_stage(effective_status, days_remaining),
         "active_users": active_users,
         "total_sales_count": total_sales_count,
         "total_paid_inr": round(paid_paise / 100.0, 2),
@@ -118,6 +147,12 @@ def list_platform_shops(
         if st_filter == "expiring":
             if not (row["effective_status"] == "trialing" and row["days_remaining"] <= 3):
                 continue
+        elif st_filter == "reminders_due":
+            if not row["reminder_stage_due"]:
+                continue
+        elif st_filter == "followup_due":
+            if row["effective_status"] == "active" or row["lead_status"] in ("not_interested", "converted"):
+                continue
         elif st_filter != "all" and row["effective_status"] != st_filter:
             continue
 
@@ -180,14 +215,55 @@ def extend_shop_subscription(
     return _shop_metrics(db, shop)
 
 
+@router.patch("/shops/{shop_id}/lead")
+def update_shop_lead_followup(
+    shop_id: int,
+    req: schemas.SuperAdminLeadUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_super_admin),
+):
+    shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found")
+
+    if req.lead_status is not None:
+        clean_status = req.lead_status.strip().lower()
+        if clean_status not in VALID_LEAD_STATUSES:
+            raise HTTPException(status_code=400, detail=f"Invalid lead_status: {req.lead_status}")
+        shop.lead_status = clean_status
+
+    if req.followup_reason is not None:
+        shop.followup_reason = req.followup_reason.strip()[:500] or None
+
+    if req.next_followup_date is not None:
+        shop.next_followup_at = datetime.datetime.combine(req.next_followup_date, datetime.time.min)
+
+    if req.mark_contacted:
+        shop.last_contacted_at = datetime.datetime.utcnow()
+
+    log_activity(
+        db,
+        current_user,
+        "LEAD_FOLLOWUP_UPDATED",
+        "Shop",
+        shop.id,
+        f"Lead={shop.lead_status} reason={shop.followup_reason or '-'}",
+    )
+    db.commit()
+    db.refresh(shop)
+    return _shop_metrics(db, shop)
+
+
 @router.get("/leads.csv")
 def export_leads_csv(db: Session = Depends(get_db)):
     shops = db.query(models.Shop).order_by(models.Shop.created_at.desc(), models.Shop.id.desc()).all()
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow([
-        "Shop ID", "Shop Name", "Owner Email", "Phone", "Industry",
-        "Status", "Days Left", "Plan", "Terms Accepted", "Total Paid INR", "Created At",
+        "Shop ID", "Shop Name", "Owner Email", "Phone", "Phone Verified", "Industry",
+        "Status", "Days Left", "Plan", "Lead Status", "Why Not Bought / Notes",
+        "Last Contacted", "Next Follow-Up", "Last Reminder Stage",
+        "Terms Accepted", "Total Paid INR", "Created At",
     ])
     for shop in shops:
         row = _shop_metrics(db, shop)
@@ -196,10 +272,16 @@ def export_leads_csv(db: Session = Depends(get_db)):
             row["name"],
             row["owner_email"] or "",
             row["phone"] or "",
+            row["phone_verified_at"] or "",
             row["business_type"],
             row["effective_status"],
             row["days_remaining"],
             row["plan_type"],
+            row["lead_status"],
+            row["followup_reason"] or "",
+            row["last_contacted_at"] or "",
+            row["next_followup_at"] or "",
+            row["last_reminder_stage"] or "",
             row["terms_accepted_at"] or "",
             row["total_paid_inr"],
             row["created_at"] or "",

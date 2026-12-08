@@ -1,13 +1,16 @@
 import datetime
 import json
 import os
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Response
+from fastapi.security import HTTPAuthorizationCredentials
+from firebase_admin import auth as firebase_auth
 from sqlalchemy.orm import Session, joinedload
 import models
 import schemas
 from database import get_db
-from auth import get_current_user, require_admin, is_shop_subscription_active, is_super_admin_email
+from auth import get_current_user, require_admin, is_shop_subscription_active, is_super_admin_email, security
 from utils.audit import log_activity
+from utils.mailer import send_welcome_email
 
 router = APIRouter(prefix="/api/shop", tags=["Shop Profile"])
 
@@ -66,6 +69,8 @@ def _build_shop_profile_response(shop: models.Shop, current_user: models.User) -
         subscription_ends_at=shop.subscription_ends_at,
         terms_accepted_at=getattr(shop, "terms_accepted_at", None),
         terms_version=getattr(shop, "terms_version", None),
+        phone_verified_at=getattr(shop, "phone_verified_at", None),
+        welcome_email_sent_at=getattr(shop, "welcome_email_sent_at", None),
         is_super_admin=is_super_admin_email(current_user.username),
         yearly_price_inr=yearly_paise // 100,
         razorpay_configured=razorpay_configured,
@@ -125,11 +130,11 @@ def update_shop_profile(
 
 @router.post("/accept-terms")
 def accept_shop_terms(
-    req: schemas.TermsAcceptRequest = None,
+    req: schemas.TermsAcceptRequest = Body(default=None),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    """Record server-side legal consent audit timestamp & version on the shop tenant."""
+    """Record server-side legal consent audit timestamp & trigger one-time welcome email."""
     shop = db.query(models.Shop).filter(models.Shop.id == current_user.shop_id).first()
     if not shop:
         raise HTTPException(status_code=404, detail="Shop not found")
@@ -138,12 +143,58 @@ def accept_shop_terms(
         shop.terms_accepted_at = datetime.datetime.utcnow()
     shop.terms_version = version
     log_activity(db, current_user, "TERMS_ACCEPTED", "Shop", shop.id, f"Accepted legal terms v{version}")
+
+    welcome_sent = False
+    if not getattr(shop, "welcome_email_sent_at", None):
+        try:
+            mail_res = send_welcome_email(shop)
+            if mail_res.get("sent"):
+                shop.welcome_email_sent_at = datetime.datetime.utcnow()
+                welcome_sent = True
+                log_activity(db, current_user, "WELCOME_EMAIL_SENT", "Shop", shop.id, f"Welcome email sent to {shop.owner_email}")
+        except Exception:
+            pass
+
     db.commit()
     return {
         "status": "ok",
         "terms_accepted_at": shop.terms_accepted_at.isoformat() if shop.terms_accepted_at else None,
         "terms_version": shop.terms_version,
+        "welcome_email_sent": welcome_sent,
     }
+
+
+@router.post("/verify-phone", response_model=schemas.ShopProfileResponse)
+def verify_shop_phone(
+    req: schemas.PhoneVerifyRequest = Body(default=None),
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Verify shop mobile number cryptographically via Firebase ID token phone_number claim."""
+    shop = db.query(models.Shop).filter(models.Shop.id == current_user.shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found")
+
+    token_to_verify = (req.phone_id_token if (req and req.phone_id_token) else credentials.credentials)
+    try:
+        decoded = firebase_auth.verify_id_token(token_to_verify)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail=f"Invalid Firebase token for phone verification: {str(exc)}")
+
+    verified_phone = (decoded.get("phone_number") or "").strip()
+    if not verified_phone:
+        raise HTTPException(
+            status_code=400,
+            detail="Phone number is not verified by Firebase SMS OTP yet. Verify OTP first.",
+        )
+
+    shop.phone = verified_phone
+    shop.phone_verified_at = datetime.datetime.utcnow()
+    log_activity(db, current_user, "PHONE_VERIFIED", "Shop", shop.id, f"Verified mobile via SMS OTP: {verified_phone}")
+    db.commit()
+    db.refresh(shop)
+    return _build_shop_profile_response(shop, current_user)
 
 
 @router.get("/onboarding-status")

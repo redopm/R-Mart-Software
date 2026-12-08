@@ -180,7 +180,7 @@ const LandingPage = () => {
                         <a href="#features" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">Features</a>
                         <a href="#hardware" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">Hardware</a>
                         <a href="#compare" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">Compare</a>
-                        <a href="#pricing" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">Pricing (₹2,999/Yr)</a>
+                        <a href="#pricing" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">Pricing (From ₹249/mo)</a>
                         <a href="#faq" onClick={() => setMobileMenuOpen(false)} className="block py-1.5">FAQ</a>
                         <div className="pt-2 flex gap-2 border-t border-slate-100">
                             <Link to="/login" className="flex-1 py-2.5 text-center border border-slate-200 rounded-xl font-bold">
@@ -802,7 +802,7 @@ const LandingPage = () => {
                         <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-6 sm:p-8 space-y-5">
                             <div className="flex items-center justify-between">
                                 <span className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                                    <BarChart3 size={18} className="text-orange-600" /> 16 Enterprise Reports &amp; CA GSTR-1
+                                    <BarChart3 size={18} className="text-orange-600" /> 18 Enterprise Reports &amp; CA GSTR-1
                                 </span>
                                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded bg-emerald-100 text-emerald-700">1-Click CSV</span>
                             </div>
@@ -848,7 +848,7 @@ const LandingPage = () => {
                     <div className="lg:col-span-6 space-y-4">
                         <span className="text-xs font-extrabold uppercase tracking-widest text-emerald-600">Analytics, Khata &amp; GST Filing</span>
                         <h3 className="text-2xl sm:text-4xl font-extrabold text-slate-950 tracking-tight">
-                            16 Reports + Udhaar Khata + CA Ready HSN CSV.
+                            18 Reports + Udhaar Khata + CA Ready HSN CSV.
                         </h3>
                         <p className="text-slate-600 text-base leading-relaxed">
                             Har din ke end me check karo kaun sa item sabse zyada bik raha hai, kitna profit aaya, kis customer ka udhaar baaki hai, aur apne CA ko 1-click me <b>GSTR-1 HSN Summary CSV</b> bhej do.
@@ -1185,8 +1185,8 @@ const LandingPage = () => {
                             <p className="text-[11px] font-semibold text-orange-400 mt-3">
                                 Hosted at pos.ikkish.in • GST 2.0 Compliant
                             </p>
-                            <a href="mailto:ikkishprep@gmail.com" className="inline-block text-xs text-slate-300 hover:text-orange-400 mt-2 font-medium">
-                                ikkishprep@gmail.com
+                            <a href="mailto:chhotashop@gmail.com" className="inline-block text-xs text-slate-300 hover:text-orange-400 mt-2 font-medium">
+                                chhotashop@gmail.com
                             </a>
                         </div>
 
@@ -1210,7 +1210,7 @@ const LandingPage = () => {
                                 <li><a href="#features" className="hover:text-orange-400">Udhaar Khata &amp; WhatsApp</a></li>
                                 <li><a href="#features" className="hover:text-orange-400">Vendor Purchases &amp; Payables</a></li>
                                 <li><a href="#features" className="hover:text-orange-400">Cash Register Z-Report</a></li>
-                                <li><a href="#features" className="hover:text-orange-400">16 Reports &amp; CA GSTR-1 CSV</a></li>
+                                <li><a href="#features" className="hover:text-orange-400">18 Reports &amp; CA GSTR-1 CSV</a></li>
                             </ul>
                         </div>
 
@@ -1221,7 +1221,7 @@ const LandingPage = () => {
                                 <li><Link to="/login?mode=signup" className="hover:text-orange-400">Start 14-Day Free Trial</Link></li>
                                 <li><a href="#features" className="hover:text-orange-400">3-Role Staff RBAC &amp; Passwords</a></li>
                                 <li><a href="#features" className="hover:text-orange-400">1-Click JSON Shop Backup</a></li>
-                                <li><a href="mailto:ikkishprep@gmail.com" className="hover:text-orange-400">ikkishprep@gmail.com</a></li>
+                                <li><a href="mailto:chhotashop@gmail.com" className="hover:text-orange-400">chhotashop@gmail.com</a></li>
                                 <li><a href="https://tools.ikkish.in" target="_blank" rel="noreferrer" className="hover:text-orange-400">tools.ikkish.in</a></li>
                                 <li className="flex flex-wrap gap-x-3 gap-y-1 pt-1">
                                     <Link to="/terms" className="hover:text-white underline">Terms of Service</Link>

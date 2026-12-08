@@ -2,16 +2,28 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
     ShieldAlert, Users, Crown, Clock, TrendingUp, Download,
     Phone, MessageCircle, Search, CalendarPlus, CheckCircle2, X, Store,
-    Mail, Server, Database,
+    Mail, Server, Database, FileText,
 } from 'lucide-react';
 import api from '../services/api';
 
 const FILTERS = [
     { id: 'all', label: 'All Shops' },
+    { id: 'reminders_due', label: 'Reminders Due (3d/1d/Exp)' },
+    { id: 'followup_due', label: 'Follow-Up Calls' },
     { id: 'expiring', label: 'Expiring ≤ 3d' },
     { id: 'expired', label: 'Expired Leads' },
     { id: 'trialing', label: 'In Trial' },
     { id: 'active', label: 'Paid Active' },
+];
+
+const LEAD_STATUS_OPTIONS = [
+    { value: 'new', label: 'New Signup' },
+    { value: 'called', label: 'Called' },
+    { value: 'demo_scheduled', label: 'Demo Scheduled' },
+    { value: 'price_objection', label: 'Price Objection' },
+    { value: 'feature_missing', label: 'Feature Missing' },
+    { value: 'not_interested', label: 'Not Interested' },
+    { value: 'converted', label: 'Converted Paid' },
 ];
 
 export default function SuperAdmin() {
@@ -30,6 +42,13 @@ export default function SuperAdmin() {
     const [extendPlan, setExtendPlan] = useState('');
     const [extendNote, setExtendNote] = useState('');
     const [savingExtend, setSavingExtend] = useState(false);
+
+    // Follow-Up CRM Modal ("Kyu Nahi Kharida")
+    const [crmTarget, setCrmTarget] = useState(null);
+    const [crmStatus, setCrmStatus] = useState('called');
+    const [crmReason, setCrmReason] = useState('');
+    const [crmNextDate, setCrmNextDate] = useState('');
+    const [savingCrm, setSavingCrm] = useState(false);
 
     const loadData = useCallback(async () => {
         setLoading(true);
@@ -109,14 +128,39 @@ export default function SuperAdmin() {
         }
     };
 
+    const handleCrmSubmit = async (e) => {
+        e.preventDefault();
+        if (!crmTarget) return;
+        setSavingCrm(true);
+        try {
+            await api.patch(`/super-admin/shops/${crmTarget.id}/lead`, {
+                lead_status: crmStatus,
+                followup_reason: crmReason.trim() || null,
+                next_followup_date: crmNextDate || null,
+                mark_contacted: true,
+            });
+            setCrmTarget(null);
+            await loadData();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Failed to save follow-up note');
+        } finally {
+            setSavingCrm(false);
+        }
+    };
+
     const formatWaLink = (shop) => {
         const digits = String(shop.phone || '').replace(/\D/g, '');
         if (!digits) return null;
         const num = digits.length === 10 ? `91${digits}` : digits;
-        const msg = encodeURIComponent(
-            `Namaste! Main Ikkish ChhotaShop POS (pos.ikkish.in) se bol raha hu. Aapki dukan "${shop.name}" ke setup ya plan me koi help chahiye ho to batayein.`
-        );
-        return `https://wa.me/${num}?text=${msg}`;
+        let text = `Namaste! Main Ikkish ChhotaShop POS (pos.ikkish.in) se bol raha hu. Aapki dukan "${shop.name}" ke setup ya plan me koi help chahiye ho to batayein.`;
+        if (shop.reminder_stage_due === 'expired') {
+            text = `Namaste! Aapki "${shop.name}" ka ChhotaShop free trial expire ho gaya hai. Kya aapko plan upgrade ya setup me koi dikkat aa rahi hai? Humein batayein taaki hum help kar sakein (pos.ikkish.in/business?tab=subscription).`;
+        } else if (shop.reminder_stage_due === '1d') {
+            text = `Reminder: Aapki "${shop.name}" ka ChhotaShop free trial aakhri 1 din me khatam hone wala hai! Bina rukawat billing chalu rakhne ke liye aaj hi upgrade karein: https://pos.ikkish.in/business?tab=subscription`;
+        } else if (shop.reminder_stage_due === '3d') {
+            text = `Reminder: Aapki "${shop.name}" ke ChhotaShop trial me sirf ${shop.days_remaining} din bache hain. Standard Plan ₹249/mo se shuru hota hai — koi sawal ho to reply karein.`;
+        }
+        return `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
     };
 
     return (
@@ -304,7 +348,29 @@ export default function SuperAdmin() {
                                                 </p>
                                                 <p className="text-slate-500">{s.owner_email || '—'}</p>
                                                 {s.phone && (
-                                                    <p className="text-orange-700 font-bold mt-0.5">{s.phone}</p>
+                                                    <p className="text-orange-700 font-bold mt-0.5 flex items-center gap-1.5">
+                                                        <span>{s.phone}</span>
+                                                        {s.phone_verified_at && (
+                                                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-extrabold uppercase">
+                                                                SMS Verified
+                                                            </span>
+                                                        )}
+                                                    </p>
+                                                )}
+                                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">
+                                                        {(s.lead_status || 'new').replace('_', ' ')}
+                                                    </span>
+                                                    {s.next_followup_at && (
+                                                        <span className="text-[10px] text-indigo-600 font-semibold">
+                                                            Next: {s.next_followup_at}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {s.followup_reason && (
+                                                    <p className="text-[11px] text-amber-800 bg-amber-50 px-2 py-1 rounded mt-1 border border-amber-200 max-w-xs">
+                                                        Note: {s.followup_reason}
+                                                    </p>
                                                 )}
                                             </td>
                                             <td className="p-3.5 capitalize font-semibold text-slate-700">
@@ -367,6 +433,19 @@ export default function SuperAdmin() {
                                                         title="Send Expiry Email Reminder / Log Follow-Up"
                                                     >
                                                         <Mail size={13} />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setCrmTarget(s);
+                                                            setCrmStatus(s.lead_status || 'called');
+                                                            setCrmReason(s.followup_reason || '');
+                                                            setCrmNextDate(s.next_followup_at || '');
+                                                        }}
+                                                        className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold inline-flex items-center gap-1 border border-slate-200"
+                                                        title="Log Call / Why Not Bought Reason"
+                                                    >
+                                                        <FileText size={12} /> CRM
                                                     </button>
                                                     <button
                                                         type="button"
@@ -461,6 +540,79 @@ export default function SuperAdmin() {
                                     className="px-5 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-xs font-bold shadow"
                                 >
                                     {savingExtend ? 'Saving...' : 'Apply Extension'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Follow-Up CRM Modal ("Kyu Nahi Kharida") */}
+            {crmTarget && (
+                <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+                        <div className="p-4 border-b bg-slate-50 flex items-center justify-between">
+                            <h3 className="font-bold text-slate-900">
+                                Follow-Up CRM — {crmTarget.name}
+                            </h3>
+                            <button type="button" onClick={() => setCrmTarget(null)}>
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <form onSubmit={handleCrmSubmit} className="p-5 space-y-3.5 text-sm">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                                    Lead Stage
+                                </label>
+                                <select
+                                    value={crmStatus}
+                                    onChange={(e) => setCrmStatus(e.target.value)}
+                                    className="w-full border border-slate-200 rounded-lg px-3 py-2 bg-white font-semibold"
+                                >
+                                    {LEAD_STATUS_OPTIONS.map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                            {opt.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                                    Why Not Bought / Call Notes
+                                </label>
+                                <textarea
+                                    rows="3"
+                                    value={crmReason}
+                                    onChange={(e) => setCrmReason(e.target.value)}
+                                    placeholder="e.g. Wants printer setup demo / Asked for monthly discount"
+                                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm resize-none"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
+                                    Next Follow-Up Date (Optional)
+                                </label>
+                                <input
+                                    type="date"
+                                    value={crmNextDate}
+                                    onChange={(e) => setCrmNextDate(e.target.value)}
+                                    className="w-full border border-slate-200 rounded-lg px-3 py-2"
+                                />
+                            </div>
+                            <div className="flex justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setCrmTarget(null)}
+                                    className="px-4 py-2 border rounded-lg text-xs font-bold text-slate-600"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingCrm}
+                                    className="px-5 py-2 bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-bold shadow"
+                                >
+                                    {savingCrm ? 'Saving...' : 'Save CRM Note'}
                                 </button>
                             </div>
                         </form>

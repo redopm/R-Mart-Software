@@ -72,6 +72,10 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE shops ADD COLUMN next_followup_at DATETIME"))
             if "last_reminder_stage" not in sh_cols:
                 conn.execute(text("ALTER TABLE shops ADD COLUMN last_reminder_stage VARCHAR"))
+            if "phone_verified_at" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN phone_verified_at DATETIME"))
+            if "welcome_email_sent_at" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN welcome_email_sent_at DATETIME"))
             conn.execute(text("UPDATE shops SET business_type = 'retail' WHERE business_type IS NULL"))
             conn.execute(text("UPDATE shops SET lead_status = 'new' WHERE lead_status IS NULL"))
 

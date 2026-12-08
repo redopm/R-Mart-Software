@@ -35,6 +35,7 @@ import {
     ShieldAlert,
     AlertTriangle,
     X,
+    Mail,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../firebase';
@@ -45,7 +46,7 @@ import SubscriptionGateModal from './SubscriptionGateModal';
 import ProfileDrawer from './ProfileDrawer';
 
 const Layout = () => {
-    const { user, shopProfile, subscription, subscriptionBlocked, setSubscriptionBlocked, refreshShopProfile } = useAuth();
+    const { user, shopProfile, subscription, subscriptionBlocked, setSubscriptionBlocked, refreshShopProfile, resendVerificationEmail, reloadAuthUser } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -68,6 +69,8 @@ const Layout = () => {
     const [onboardingBusinessType, setOnboardingBusinessType] = useState('retail');
     const [savingPhone, setSavingPhone] = useState(false);
     const [expiryBannerDismissed, setExpiryBannerDismissed] = useState(false);
+    const [emailBannerDismissed, setEmailBannerDismissed] = useState(false);
+    const [emailActionMsg, setEmailActionMsg] = useState('');
     const isExpanded = sidebarPinned || sidebarHovered || quickOpen;
     const industry = getIndustryConfig(shopProfile?.business_type);
 
@@ -529,6 +532,47 @@ const Layout = () => {
 
             {/* Main Content Area */}
             <main className="flex-1 flex flex-col overflow-hidden relative">
+                {user && user.emailVerified === false && !emailBannerDismissed && (
+                    <div className="print:hidden px-4 py-2 text-xs font-semibold bg-blue-50 text-blue-900 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <Mail size={14} className="text-blue-600 shrink-0" />
+                            <span>
+                                Please verify your email address (<b>{user.email}</b>) using the link sent to your inbox.
+                                {emailActionMsg && <span className="ml-2 text-emerald-700 font-bold">{emailActionMsg}</span>}
+                            </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    const res = await resendVerificationEmail();
+                                    setEmailActionMsg(res.success ? 'Verification email resent!' : res.error);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                            >
+                                Resend Verification Email
+                            </button>
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    const ok = await reloadAuthUser();
+                                    setEmailActionMsg(ok ? 'Email verified!' : 'Not verified yet — check inbox/spam.');
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-white border border-blue-300 hover:bg-blue-100 text-blue-800 font-bold"
+                            >
+                                I&apos;ve Verified (Refresh)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setEmailBannerDismissed(true)}
+                                className="opacity-70 hover:opacity-100 p-1"
+                                title="Dismiss"
+                            >
+                                <X size={14} />
+                            </button>
+                        </div>
+                    </div>
+                )}
                 {subscription &&
                     !expiryBannerDismissed &&
                     (subscription.effective_status === 'expired' ||

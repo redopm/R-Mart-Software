@@ -198,7 +198,7 @@ def require_active_subscription(
 
 
 def is_super_admin_email(email: str) -> bool:
-    raw = os.getenv("SUPER_ADMIN_EMAILS", "ikkishprep@gmail.com,opmaury001@gmail.com")
+    raw = os.getenv("SUPER_ADMIN_EMAILS", "chhotashop@gmail.com,opmaury001@gmail.com,ikkishprep@gmail.com")
     allowlist = {e.strip().lower() for e in raw.split(",") if e.strip()}
     return (email or "").strip().lower() in allowlist
 

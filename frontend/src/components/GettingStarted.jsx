@@ -63,7 +63,7 @@ const CORE_FEATURES = [
     { icon: <BookUser size={16} />, title: 'Udhaar Khata & Reminders', desc: 'Full customer ledger, partial payments & 1-click WhatsApp reminders' },
     { icon: <Split size={16} />, title: 'Split Pay, Credit & Loyalty', desc: 'Cash + UPI + Udhaar split bills, store credit wallet & points redeem' },
     { icon: <Vault size={16} />, title: 'Cash Register Z-Report', desc: 'Opening float, note denomination counter & closing variance report' },
-    { icon: <BarChart3 size={16} />, title: '16-Report Enterprise Hub', desc: 'Profit by item, valuation, vendor payables & CSV exports' },
+    { icon: <BarChart3 size={16} />, title: '18-Report Enterprise Hub', desc: 'Profit by item, valuation, vendor payables & CSV exports' },
     { icon: <CalendarClock size={16} />, title: 'FIFO Batch & Expiry Alerts', desc: 'Auto-deduct earliest expiring stock & 30-day expiry warnings' },
     { icon: <Database size={16} />, title: '1-Click Shop Data Backup', desc: 'Download full shop JSON snapshot anytime for peace of mind' },
 ];
@@ -124,7 +124,7 @@ const GettingStarted = ({ embedded = false }) => {
         localStorage.setItem('chhotashop_hardware_ready', next ? '1' : '0');
     };
 
-    const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL || 'ikkishprep@gmail.com';
+    const supportEmail = import.meta.env.VITE_SUPPORT_EMAIL || 'chhotashop@gmail.com';
     const supportWhatsapp = (import.meta.env.VITE_SUPPORT_WHATSAPP || '919588038150').replace(/\D/g, '');
     const supportPhone = import.meta.env.VITE_SUPPORT_PHONE || '+91 95880 38150';
 
