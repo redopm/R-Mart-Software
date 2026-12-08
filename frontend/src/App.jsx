@@ -29,6 +29,7 @@ import StaffAndLogs from './components/StaffAndLogs';
 import CashSessions from './components/CashSessions';
 import GettingStarted from './components/GettingStarted';
 import RestaurantTables from './components/RestaurantTables';
+import SuperAdmin from './components/SuperAdmin';
 import { useCart } from './context/CartContext';
 import { useAuth } from './context/AuthContext';
 import { getIndustryConfig } from './utils/industryConfig';
@@ -283,6 +284,7 @@ function App() {
                             <Route path="dashboard" element={<RoleGuard allowed={['admin']}><Dashboard /></RoleGuard>} />
                             <Route path="getting-started" element={<RoleGuard allowed={['admin']}><GettingStarted /></RoleGuard>} />
                             <Route path="business" element={<RoleGuard allowed={['admin']}><BusinessDetails /></RoleGuard>} />
+                            <Route path="super-admin" element={<RoleGuard allowed={['admin']}><SuperAdmin /></RoleGuard>} />
                         </>
                     )}
                 </Route>

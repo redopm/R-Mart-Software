@@ -13,6 +13,12 @@ import models
 import schemas
 from database import get_db
 from auth import get_current_user, is_shop_subscription_active, require_admin
+from utils.plan_limits import (
+    get_shop_limits,
+    count_active_users,
+    count_open_registers,
+    count_active_locations,
+)
 
 router = APIRouter(prefix="/api/billing", tags=["Subscription Billing"])
 
@@ -136,6 +142,7 @@ def get_billing_status(
         .all()
     )
 
+    limits = get_shop_limits(db, shop)
     return schemas.SubscriptionStatusResponse(
         shop_id=shop.id,
         shop_name=shop.name or "My ChhotaShop",
@@ -151,6 +158,13 @@ def get_billing_status(
         razorpay_key_id=key_id or None,
         razorpay_configured=bool(key_id and key_secret),
         payments=payments,
+        plan_tier=limits["tier"],
+        max_users=limits["max_users"],
+        max_registers=limits["max_registers"],
+        max_locations=limits["max_locations"],
+        active_users=count_active_users(db, shop.id),
+        active_registers=count_open_registers(db, shop.id),
+        active_locations=max(1, count_active_locations(db, shop.id)),
     )
 
 
@@ -317,3 +331,58 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
                 db.commit()
 
     return {"status": "ok"}
+
+
+@router.get("/payments/{payment_id}/invoice", response_model=schemas.SubscriptionInvoiceResponse)
+def get_subscription_invoice(
+    payment_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(require_admin),
+):
+    """Generate 18% GST Tax Invoice (SAC 998314) for a paid ChhotaShop subscription payment."""
+    payment = (
+        db.query(models.SubscriptionPayment)
+        .filter(
+            models.SubscriptionPayment.id == payment_id,
+            models.SubscriptionPayment.shop_id == current_user.shop_id,
+            models.SubscriptionPayment.status == "paid",
+        )
+        .first()
+    )
+    if not payment:
+        raise HTTPException(status_code=404, detail="Paid subscription invoice not found")
+
+    shop = db.query(models.Shop).filter(models.Shop.id == current_user.shop_id).first()
+    amount_inr = round((payment.amount_paise or 0) / 100.0, 2)
+    taxable_value = round(amount_inr / 1.18, 2)
+    total_gst = round(amount_inr - taxable_value, 2)
+    cgst = round(total_gst / 2.0, 2)
+    sgst = round(total_gst - cgst, 2)
+
+    dt = payment.paid_at or payment.created_at or datetime.datetime.utcnow()
+    invoice_no = f"CS-SUB-{dt.year}-{payment.id:05d}"
+
+    raw_code = (payment.plan_code or "yearly_pro").split("|")[0].replace("_", " ").title()
+    plan_label = f"ChhotaShop {raw_code} Subscription"
+    if "|" in (payment.plan_code or ""):
+        plan_label += f" ({payment.plan_code.split('|', 1)[1]})"
+
+    return schemas.SubscriptionInvoiceResponse(
+        invoice_no=invoice_no,
+        payment_id=payment.id,
+        razorpay_order_id=payment.razorpay_order_id,
+        razorpay_payment_id=payment.razorpay_payment_id,
+        paid_at=payment.paid_at or payment.created_at,
+        customer_shop_name=shop.name if shop else "ChhotaShop Store",
+        customer_email=(shop.owner_email if shop else None) or current_user.username,
+        customer_phone=shop.phone if shop else None,
+        customer_gstin=shop.gstin if shop else None,
+        customer_address=shop.address if shop else None,
+        plan_code=payment.plan_code or "yearly_pro",
+        plan_label=plan_label,
+        amount_inr=amount_inr,
+        taxable_value=taxable_value,
+        cgst=cgst,
+        sgst=sgst,
+        currency=payment.currency or "INR",
+    )

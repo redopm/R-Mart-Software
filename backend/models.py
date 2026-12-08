@@ -77,6 +77,8 @@ class Shop(Base):
     subscription_ends_at = Column(DateTime, nullable=True)
     razorpay_customer_id = Column(String, nullable=True)
     razorpay_subscription_id = Column(String, nullable=True)
+    terms_accepted_at = Column(DateTime, nullable=True)
+    terms_version = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     users = relationship("User", back_populates="shop")
@@ -649,6 +651,7 @@ class CashSession(Base):
     id = Column(Integer, primary_key=True, index=True)
     shop_id = Column(Integer, ForeignKey("shops.id"), nullable=True, index=True)
     cashier_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    register_name = Column(String, default="Register 1")
     opening_balance = Column(Float, default=0.0)
     closing_balance = Column(Float, nullable=True)
     cash_sales_total = Column(Float, default=0.0)
@@ -765,3 +768,18 @@ class RestaurantTable(Base):
     kot_history_json = Column(String, nullable=True)
     opened_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+class StoreLocation(Base):
+    """Multi-location store branches, counters, or godowns per shop tenant."""
+    __tablename__ = "store_locations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    shop_id = Column(Integer, ForeignKey("shops.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    code = Column(String, nullable=True)
+    address = Column(String, nullable=True)
+    phone = Column(String, nullable=True)
+    is_primary = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)

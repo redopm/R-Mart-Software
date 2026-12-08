@@ -1,7 +1,10 @@
 import os
+import time
+from collections import defaultdict, deque
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(_BASE_DIR, ".env"))
@@ -33,6 +36,8 @@ from routers import (
     expenses,
     staff,
     tables,
+    locations,
+    super_admin,
 )
 
 # Run idempotent schema migrations + shop backfill
@@ -87,6 +92,39 @@ app.include_router(picklists.router)
 app.include_router(cash_sessions.router)
 app.include_router(returns.router)
 app.include_router(tables.router)
+app.include_router(locations.router)
+app.include_router(super_admin.router)
+
+
+_RATE_BUCKETS = defaultdict(deque)
+_RATE_PREFIXES = ("/api/billing/", "/api/staff/", "/api/super-admin/")
+
+
+@app.middleware("http")
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    path = request.url.path
+    if os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true" and path.startswith(_RATE_PREFIXES):
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        client_ip = forwarded or (request.client.host if request.client else "unknown")
+        bucket_key = f"{client_ip}:{path.split('/')[2] if len(path.split('/')) > 2 else 'api'}"
+        limit = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
+        now = time.monotonic()
+        q = _RATE_BUCKETS[bucket_key]
+        while q and now - q[0] > 60.0:
+            q.popleft()
+        if len(q) >= limit:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please wait a moment and try again."},
+            )
+        q.append(now)
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=()")
+    return response
 
 
 @app.get("/")

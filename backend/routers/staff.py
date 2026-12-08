@@ -8,6 +8,7 @@ import schemas
 from database import get_db
 from auth import require_admin
 from utils.audit import log_activity
+from utils.plan_limits import user_limit_error
 
 router = APIRouter(prefix="/api/staff", tags=["Staff & Activity Logs"])
 
@@ -65,6 +66,11 @@ def invite_staff(
         if existing.shop_id == current_user.shop_id:
             raise HTTPException(status_code=400, detail="This user is already in your shop staff list.")
         raise HTTPException(status_code=400, detail="This email already belongs to another shop.")
+
+    shop = db.query(models.Shop).filter(models.Shop.id == current_user.shop_id).first()
+    limit_msg = user_limit_error(db, shop, adding=1)
+    if limit_msg:
+        raise HTTPException(status_code=403, detail=limit_msg)
 
     firebase_provisioned = False
     clean_pw = (req.password or "").strip()
@@ -169,6 +175,12 @@ def update_staff(
             raise HTTPException(status_code=400, detail="You cannot deactivate your own admin account.")
         if req.role and req.role != models.UserRole.ADMIN:
             raise HTTPException(status_code=400, detail="You cannot demote your own admin role.")
+
+    if req.is_active is True and not target.is_active:
+        shop = db.query(models.Shop).filter(models.Shop.id == current_user.shop_id).first()
+        limit_msg = user_limit_error(db, shop, adding=1)
+        if limit_msg:
+            raise HTTPException(status_code=403, detail=limit_msg)
 
     if req.display_name is not None:
         target.display_name = req.display_name

@@ -29,6 +29,7 @@ TENANT_TABLES = [
     "expenses",
     "activity_logs",
     "restaurant_tables",
+    "store_locations",
 ]
 
 
@@ -57,6 +58,10 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE shops ADD COLUMN token_counter_label VARCHAR DEFAULT 'COUNTER / DELIVERY COPY'"))
             if "business_type" not in sh_cols:
                 conn.execute(text("ALTER TABLE shops ADD COLUMN business_type VARCHAR DEFAULT 'retail'"))
+            if "terms_accepted_at" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN terms_accepted_at DATETIME"))
+            if "terms_version" not in sh_cols:
+                conn.execute(text("ALTER TABLE shops ADD COLUMN terms_version VARCHAR"))
             conn.execute(text("UPDATE shops SET business_type = 'retail' WHERE business_type IS NULL"))
 
         if "products" in existing_tables:
@@ -116,6 +121,12 @@ def run_migrations(engine):
                 conn.execute(text("ALTER TABLE sales ADD COLUMN doctor_name VARCHAR"))
             if "patient_name" not in s_cols:
                 conn.execute(text("ALTER TABLE sales ADD COLUMN patient_name VARCHAR"))
+
+        if "cash_sessions" in existing_tables:
+            cs_cols = {c["name"] for c in inspector.get_columns("cash_sessions")}
+            if "register_name" not in cs_cols:
+                conn.execute(text("ALTER TABLE cash_sessions ADD COLUMN register_name VARCHAR DEFAULT 'Register 1'"))
+            conn.execute(text("UPDATE cash_sessions SET register_name = 'Register 1' WHERE register_name IS NULL"))
 
     # 3. Backfill default shop for existing legacy users & orphan rows
     Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)

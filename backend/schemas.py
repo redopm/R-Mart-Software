@@ -47,6 +47,8 @@ class ShopProfileUpdate(BaseModel):
     enable_token_slip: bool = False
     token_counter_label: Optional[str] = "COUNTER / DELIVERY COPY"
     business_type: str = "retail"
+    terms_accepted: Optional[bool] = None
+    terms_version: Optional[str] = None
 
 
 class ShopProfileResponse(ShopProfileUpdate):
@@ -59,6 +61,9 @@ class ShopProfileResponse(ShopProfileUpdate):
     days_remaining: int
     trial_ends_at: Optional[datetime] = None
     subscription_ends_at: Optional[datetime] = None
+    terms_accepted_at: Optional[datetime] = None
+    terms_version: Optional[str] = None
+    is_super_admin: bool = False
     yearly_price_inr: int = 2999
     razorpay_configured: bool = False
     user_email: Optional[str] = None
@@ -66,6 +71,10 @@ class ShopProfileResponse(ShopProfileUpdate):
 
     class Config:
         from_attributes = True
+
+
+class TermsAcceptRequest(BaseModel):
+    terms_version: str = "2026-12"
 
 
 class SubscriptionPaymentResponse(BaseModel):
@@ -98,6 +107,38 @@ class SubscriptionStatusResponse(BaseModel):
     razorpay_key_id: Optional[str] = None
     razorpay_configured: bool
     payments: List[SubscriptionPaymentResponse] = []
+    plan_tier: Optional[str] = None
+    max_users: Optional[int] = None
+    max_registers: Optional[int] = None
+    max_locations: Optional[int] = None
+    active_users: Optional[int] = None
+    active_registers: Optional[int] = None
+    active_locations: Optional[int] = None
+
+
+class SubscriptionInvoiceResponse(BaseModel):
+    invoice_no: str
+    payment_id: int
+    razorpay_order_id: str
+    razorpay_payment_id: Optional[str] = None
+    paid_at: Optional[datetime] = None
+    sac_code: str = "998314"
+    supplier_name: str = "Ikkish Tech (ChhotaShop POS & ERP)"
+    supplier_email: str = "ikkishprep@gmail.com"
+    supplier_address: str = "pos.ikkish.in • India"
+    customer_shop_name: str
+    customer_email: Optional[str] = None
+    customer_phone: Optional[str] = None
+    customer_gstin: Optional[str] = None
+    customer_address: Optional[str] = None
+    plan_code: str
+    plan_label: str
+    amount_inr: float
+    taxable_value: float
+    gst_rate: float = 18.0
+    cgst: float
+    sgst: float
+    currency: str = "INR"
 
 
 class BillingOrderCreateRequest(BaseModel):
@@ -839,6 +880,7 @@ class HeldBillResponse(BaseModel):
 # ----------------- PHASE 3: CASH SESSIONS ----------------- #
 class CashSessionOpen(BaseModel):
     opening_balance: float = 0.0
+    register_name: Optional[str] = "Register 1"
 
 
 class CashSessionClose(BaseModel):
@@ -849,6 +891,7 @@ class CashSessionClose(BaseModel):
 class CashSessionResponse(BaseModel):
     id: int
     cashier_id: Optional[int] = None
+    register_name: Optional[str] = "Register 1"
     opening_balance: float
     closing_balance: Optional[float] = None
     cash_sales_total: float
@@ -1014,3 +1057,40 @@ class RestaurantTableResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# --- Store Locations & Super-Admin Schemas ---
+class StoreLocationCreate(BaseModel):
+    name: str
+    code: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+
+
+class StoreLocationUpdate(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class StoreLocationResponse(BaseModel):
+    id: int
+    shop_id: int
+    name: str
+    code: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    is_primary: bool
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class SuperAdminExtendRequest(BaseModel):
+    days: int = Field(ge=1, le=365)
+    plan_type: Optional[str] = None
+    note: Optional[str] = None

@@ -32,6 +32,7 @@ import {
     Pin,
     PinOff,
     UtensilsCrossed,
+    ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { auth } from '../firebase';
@@ -213,6 +214,9 @@ const Layout = () => {
                   { path: '/reports', label: 'All Reports & GST', icon: <PieChart size={20} /> },
                   { path: '/staff', label: 'Staff & Audit Log', icon: <Shield size={20} /> },
                   { path: '/business', label: 'Settings & Backup', icon: <Settings size={20} /> },
+                  ...(shopProfile?.is_super_admin
+                      ? [{ path: '/super-admin', label: 'Founder Console', icon: <ShieldAlert size={20} /> }]
+                      : []),
               ]
             : []),
     ];

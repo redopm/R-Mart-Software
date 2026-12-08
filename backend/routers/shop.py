@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 import models
 import schemas
 from database import get_db
-from auth import get_current_user, require_admin, is_shop_subscription_active
+from auth import get_current_user, require_admin, is_shop_subscription_active, is_super_admin_email
 from utils.audit import log_activity
 
 router = APIRouter(prefix="/api/shop", tags=["Shop Profile"])
@@ -64,6 +64,9 @@ def _build_shop_profile_response(shop: models.Shop, current_user: models.User) -
         days_remaining=days_remaining,
         trial_ends_at=shop.trial_ends_at,
         subscription_ends_at=shop.subscription_ends_at,
+        terms_accepted_at=getattr(shop, "terms_accepted_at", None),
+        terms_version=getattr(shop, "terms_version", None),
+        is_super_admin=is_super_admin_email(current_user.username),
         yearly_price_inr=yearly_paise // 100,
         razorpay_configured=razorpay_configured,
         user_email=current_user.username,
@@ -109,12 +112,38 @@ def update_shop_profile(
     if clean_btype not in VALID_BUSINESS_TYPES:
         clean_btype = "retail"
     shop.business_type = clean_btype
+    if payload.terms_accepted and not shop.terms_accepted_at:
+        shop.terms_accepted_at = datetime.datetime.utcnow()
+        shop.terms_version = (payload.terms_version or "2026-12")[:24]
     if clean_btype == "restaurant":
         _seed_default_tables_if_empty(db, shop.id)
 
     db.commit()
     db.refresh(shop)
     return _build_shop_profile_response(shop, current_user)
+
+
+@router.post("/accept-terms")
+def accept_shop_terms(
+    req: schemas.TermsAcceptRequest = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Record server-side legal consent audit timestamp & version on the shop tenant."""
+    shop = db.query(models.Shop).filter(models.Shop.id == current_user.shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found")
+    version = ((req.terms_version if req else None) or "2026-12").strip()[:24]
+    if not shop.terms_accepted_at:
+        shop.terms_accepted_at = datetime.datetime.utcnow()
+    shop.terms_version = version
+    log_activity(db, current_user, "TERMS_ACCEPTED", "Shop", shop.id, f"Accepted legal terms v{version}")
+    db.commit()
+    return {
+        "status": "ok",
+        "terms_accepted_at": shop.terms_accepted_at.isoformat() if shop.terms_accepted_at else None,
+        "terms_version": shop.terms_version,
+    }
 
 
 @router.get("/onboarding-status")

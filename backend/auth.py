@@ -195,3 +195,15 @@ def require_active_subscription(
             },
         )
     return current_user
+
+
+def is_super_admin_email(email: str) -> bool:
+    raw = os.getenv("SUPER_ADMIN_EMAILS", "ikkishprep@gmail.com,opmaury001@gmail.com")
+    allowlist = {e.strip().lower() for e in raw.split(",") if e.strip()}
+    return (email or "").strip().lower() in allowlist
+
+
+def require_super_admin(current_user: models.User = Depends(get_current_user)) -> models.User:
+    if not is_super_admin_email(current_user.username):
+        raise HTTPException(status_code=403, detail="Super-Admin access required")
+    return current_user

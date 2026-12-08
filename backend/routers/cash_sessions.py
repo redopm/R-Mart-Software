@@ -9,6 +9,7 @@ import models
 import schemas
 from database import get_db
 from auth import get_current_user, require_pos_access
+from utils.plan_limits import register_limit_error
 
 router = APIRouter(prefix="/api/cash-sessions", tags=["Cash Sessions"], dependencies=[Depends(require_pos_access)])
 
@@ -19,19 +20,34 @@ def open_session(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    """Open a new cash register session with an opening balance."""
+    """Open a cash register session (multi-register up to plan's max_registers)."""
     shop_id = current_user.shop_id
+    shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+    reg_name = (req.register_name or "Register 1").strip()[:40] or "Register 1"
+
     existing = (
         db.query(models.CashSession)
-        .filter(models.CashSession.shop_id == shop_id, models.CashSession.status == "Open")
+        .filter(
+            models.CashSession.shop_id == shop_id,
+            models.CashSession.status == "Open",
+            models.CashSession.register_name == reg_name,
+        )
         .first()
     )
     if existing:
-        raise HTTPException(status_code=400, detail="A session is already open. Close it before opening a new one.")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Register '{reg_name}' already has an open session. Close it before opening a new one.",
+        )
+
+    limit_msg = register_limit_error(db, shop, adding=1) if shop else None
+    if limit_msg:
+        raise HTTPException(status_code=403, detail=limit_msg)
 
     session = models.CashSession(
         shop_id=shop_id,
         cashier_id=current_user.id,
+        register_name=reg_name,
         opening_balance=req.opening_balance,
         expected_cash=req.opening_balance,
     )

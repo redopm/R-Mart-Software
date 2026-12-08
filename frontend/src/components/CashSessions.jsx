@@ -31,6 +31,7 @@ const CashSessions = () => {
 
     const [isOpenModal, setIsOpenModal] = useState(false);
     const [openingBalance, setOpeningBalance] = useState('0');
+    const [registerName, setRegisterName] = useState('Register 1');
     const [openingBusy, setOpeningBusy] = useState(false);
 
     const [isCloseModal, setIsCloseModal] = useState(false);
@@ -79,7 +80,10 @@ const CashSessions = () => {
         e.preventDefault();
         setOpeningBusy(true);
         try {
-            await api.post('/cash-sessions/open', { opening_balance: parseFloat(openingBalance) || 0 });
+            await api.post('/cash-sessions/open', {
+                opening_balance: parseFloat(openingBalance) || 0,
+                register_name: registerName.trim() || 'Register 1',
+            });
             setIsOpenModal(false);
             setOpeningBalance('0');
             await fetchSessions();
@@ -90,9 +94,16 @@ const CashSessions = () => {
         }
     };
 
-    const openCloseDrawer = () => {
-        if (!activeSession) return;
-        setClosingBalance(String(activeSession.expected_cash ?? 0));
+    const openSessions = useMemo(
+        () => sessions.filter((s) => s.status === 'Open'),
+        [sessions]
+    );
+
+    const openCloseDrawer = (targetSession = activeSession) => {
+        const chosen = targetSession || activeSession;
+        if (!chosen) return;
+        setActiveSession(chosen);
+        setClosingBalance(String(chosen.expected_cash ?? 0));
         setCloseNotes('');
         setUseDenomCalc(false);
         setDenoms({ 500: '', 200: '', 100: '', 50: '', 20: '', 10: '', 5: '' });
@@ -135,19 +146,22 @@ const CashSessions = () => {
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
-                    {activeSession ? (
+                    <button
+                        onClick={() => {
+                            const nextNum = openSessions.length + 1;
+                            setRegisterName(`Register ${nextNum}`);
+                            setIsOpenModal(true);
+                        }}
+                        className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-sm flex items-center gap-2 shadow"
+                    >
+                        <PlayCircle size={17} /> Open Register Shift
+                    </button>
+                    {activeSession && (
                         <button
-                            onClick={openCloseDrawer}
+                            onClick={() => openCloseDrawer(activeSession)}
                             className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-sm flex items-center gap-2 shadow"
                         >
-                            <StopCircle size={17} /> Close Shift &amp; Count Cash
-                        </button>
-                    ) : (
-                        <button
-                            onClick={() => setIsOpenModal(true)}
-                            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-sm flex items-center gap-2 shadow"
-                        >
-                            <PlayCircle size={17} /> Open Register Shift
+                            <StopCircle size={17} /> Close Shift
                         </button>
                     )}
                     <button
@@ -168,14 +182,15 @@ const CashSessions = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-xs font-bold uppercase tracking-wider">
-                                ● Shift #{activeSession.id} Open
+                                ● {activeSession.register_name || 'Register 1'} • Shift #{activeSession.id} Open
                             </span>
                             <p className="text-xs text-emerald-100 mt-1">
                                 Opened at: {new Date(activeSession.opened_at).toLocaleString('en-IN')}
+                                {openSessions.length > 1 && ` • ${openSessions.length} Registers Open`}
                             </p>
                         </div>
                         <button
-                            onClick={openCloseDrawer}
+                            onClick={() => openCloseDrawer(activeSession)}
                             className="px-4 py-2 bg-white text-emerald-800 hover:bg-emerald-50 rounded-lg text-xs font-black shadow"
                         >
                             Close Shift &amp; Print Z-Report
@@ -223,6 +238,30 @@ const CashSessions = () => {
                 </div>
             )}
 
+            {/* Open Registers Summary Strip (when >1 register open) */}
+            {openSessions.length > 1 && (
+                <div className="bg-white rounded-xl border border-emerald-200 p-4 flex flex-wrap gap-2 items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase text-emerald-800">
+                        Active Concurrent Registers ({openSessions.length})
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                        {openSessions.map((os) => (
+                            <div key={os.id} className="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5 text-xs">
+                                <span className="font-bold text-emerald-900">{os.register_name || `Register #${os.id}`}</span>
+                                <span className="text-emerald-700">₹{Number(os.opening_balance || 0).toFixed(0)}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => openCloseDrawer(os)}
+                                    className="text-red-600 font-bold hover:underline ml-1"
+                                >
+                                    Close
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
             {/* Shift History Table */}
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="p-4 border-b bg-gray-50 flex justify-between items-center">
@@ -255,8 +294,11 @@ const CashSessions = () => {
                                         <tr key={s.id} className="hover:bg-gray-50">
                                             <td className="p-3.5 font-bold">
                                                 #{s.id}
+                                                <span className="ml-1.5 px-2 py-0.5 rounded bg-orange-50 text-orange-700 text-[10px] font-bold">
+                                                    {s.register_name || 'Register 1'}
+                                                </span>
                                                 <span
-                                                    className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                                    className={`ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                                                         isClosed
                                                             ? 'bg-gray-100 text-gray-600'
                                                             : 'bg-emerald-100 text-emerald-700'
@@ -327,6 +369,19 @@ const CashSessions = () => {
                             <button onClick={() => setIsOpenModal(false)}><X size={18} /></button>
                         </div>
                         <form onSubmit={handleOpenSession} className="p-5 space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
+                                    Register / Counter Name
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={registerName}
+                                    onChange={(e) => setRegisterName(e.target.value)}
+                                    placeholder="e.g. Register 1, Counter 2"
+                                    className="w-full border border-gray-200 rounded-lg px-3.5 py-2 text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                            </div>
                             <div>
                                 <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
                                     Opening Cash Float in Drawer (₹)

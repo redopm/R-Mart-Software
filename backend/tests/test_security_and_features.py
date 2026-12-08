@@ -1423,6 +1423,237 @@ class TestChhotaShopSecurityAndFeatures(unittest.TestCase):
             self.assertEqual(ver_pro.json()["plan_type"], "professional_annual")
             self.assertGreaterEqual(ver_pro.json()["days_remaining"], 390)
 
+    def test_14_plan_user_limits_enforced(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr = self._auth_header("uLim", "limitowner@test.com")
+            prof = self.client.get("/api/shop/profile", headers=hdr).json()
+            shop_id = prof["id"]
+
+            # Trial = Premium-level limits (15 users), so staff creation works
+            with patch("routers.staff.firebase_auth.create_user"):
+                first = self.client.post(
+                    "/api/staff/", headers=hdr,
+                    json={"email": "lim.one@test.com", "role": "cashier", "password": "Shop@2026"},
+                )
+                self.assertEqual(first.status_code, 200)
+
+            status = self.client.get("/api/billing/status", headers=hdr).json()
+            self.assertEqual(status["plan_tier"], "trial")
+            self.assertEqual(status["max_users"], 15)
+
+            # Move shop to Standard plan (2 users): admin + lim.one = 2 -> next staff blocked
+            db = SessionLocal()
+            try:
+                shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+                shop.plan_type = "standard_annual"
+                shop.subscription_status = "active"
+                shop.subscription_ends_at = datetime.datetime.utcnow() + datetime.timedelta(days=300)
+                db.commit()
+            finally:
+                db.close()
+
+            with patch("routers.staff.firebase_auth.create_user"):
+                blocked = self.client.post(
+                    "/api/staff/", headers=hdr,
+                    json={"email": "lim.two@test.com", "role": "cashier", "password": "Shop@2026"},
+                )
+            self.assertEqual(blocked.status_code, 403)
+            self.assertIn("User limit reached", blocked.json()["detail"])
+
+            # Paid add-on (+1 user) in latest payment unlocks one more seat
+            db = SessionLocal()
+            try:
+                db.add(models.SubscriptionPayment(
+                    shop_id=shop_id, razorpay_order_id="order_lim_1", amount_paise=348700,
+                    plan_code="standard_annual|+1u", status="paid",
+                    paid_at=datetime.datetime.utcnow(),
+                ))
+                db.commit()
+            finally:
+                db.close()
+
+            status2 = self.client.get("/api/billing/status", headers=hdr).json()
+            self.assertEqual(status2["max_users"], 3)
+            with patch("routers.staff.firebase_auth.create_user"):
+                allowed = self.client.post(
+                    "/api/staff/", headers=hdr,
+                    json={"email": "lim.two@test.com", "role": "cashier", "password": "Shop@2026"},
+                )
+            self.assertEqual(allowed.status_code, 200)
+
+    def test_15_multiregister_and_locations_limits(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr = self._auth_header("uRegLoc", "regloc@test.com")
+            prof = self.client.get("/api/shop/profile", headers=hdr).json()
+            shop_id = prof["id"]
+
+            # Put shop on Standard Annual (1 register, 1 location)
+            db = SessionLocal()
+            try:
+                shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+                shop.plan_type = "standard_annual"
+                shop.subscription_status = "active"
+                shop.subscription_ends_at = datetime.datetime.utcnow() + datetime.timedelta(days=300)
+                db.commit()
+            finally:
+                db.close()
+
+            # Register 1 opens OK; Register 2 blocked by plan limit (403)
+            r1 = self.client.post(
+                "/api/cash-sessions/open",
+                headers=hdr,
+                json={"opening_balance": 1000.0, "register_name": "Register 1"},
+            )
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(r1.json()["register_name"], "Register 1")
+
+            r2_blocked = self.client.post(
+                "/api/cash-sessions/open",
+                headers=hdr,
+                json={"opening_balance": 500.0, "register_name": "Register 2"},
+            )
+            self.assertEqual(r2_blocked.status_code, 403)
+            self.assertIn("Register limit reached", r2_blocked.json()["detail"])
+
+            # Listing locations auto-seeds primary location; adding 2nd blocked (403)
+            locs = self.client.get("/api/locations/", headers=hdr).json()
+            self.assertEqual(len(locs), 1)
+            self.assertTrue(locs[0]["is_primary"])
+
+            loc2_blocked = self.client.post(
+                "/api/locations/",
+                headers=hdr,
+                json={"name": "Branch 2", "code": "BR2"},
+            )
+            self.assertEqual(loc2_blocked.status_code, 403)
+            self.assertIn("Location limit reached", loc2_blocked.json()["detail"])
+
+            # Upgrade payment with +1r, +1l unlocks 2nd register and 2nd location
+            db = SessionLocal()
+            try:
+                db.add(models.SubscriptionPayment(
+                    shop_id=shop_id,
+                    razorpay_order_id="order_rl_addons",
+                    amount_paise=598600,
+                    plan_code="standard_annual|+1r,+1l",
+                    status="paid",
+                    paid_at=datetime.datetime.utcnow(),
+                ))
+                db.commit()
+            finally:
+                db.close()
+
+            st = self.client.get("/api/billing/status", headers=hdr).json()
+            self.assertEqual(st["max_registers"], 2)
+            self.assertEqual(st["max_locations"], 2)
+
+            r2_ok = self.client.post(
+                "/api/cash-sessions/open",
+                headers=hdr,
+                json={"opening_balance": 500.0, "register_name": "Register 2"},
+            )
+            self.assertEqual(r2_ok.status_code, 200)
+
+            loc2_ok = self.client.post(
+                "/api/locations/",
+                headers=hdr,
+                json={"name": "Branch 2", "code": "BR2"},
+            )
+            self.assertEqual(loc2_ok.status_code, 200)
+            self.assertEqual(loc2_ok.json()["name"], "Branch 2")
+
+    def test_16_terms_audit_and_subscription_gst_invoice(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_a = self._auth_header("uInvA", "inva@test.com")
+            hdr_b = self._auth_header("uInvB", "invb@test.com")
+            prof_a = self.client.get("/api/shop/profile", headers=hdr_a).json()
+            self.client.get("/api/shop/profile", headers=hdr_b)
+
+            # Record Terms acceptance on Shop A
+            acc = self.client.post("/api/shop/accept-terms", headers=hdr_a, json={"terms_version": "2026-12"})
+            self.assertEqual(acc.status_code, 200)
+            self.assertEqual(acc.json()["terms_version"], "2026-12")
+            self.assertIsNotNone(acc.json()["terms_accepted_at"])
+
+            prof_a2 = self.client.get("/api/shop/profile", headers=hdr_a).json()
+            self.assertIsNotNone(prof_a2["terms_accepted_at"])
+            self.assertEqual(prof_a2["terms_version"], "2026-12")
+
+            # Seed paid Professional Annual payment on Shop A (₹5,988)
+            db = SessionLocal()
+            try:
+                p = models.SubscriptionPayment(
+                    shop_id=prof_a["id"],
+                    razorpay_order_id="order_inv_5988",
+                    razorpay_payment_id="pay_inv_5988",
+                    amount_paise=598800,
+                    plan_code="professional_annual",
+                    status="paid",
+                    paid_at=datetime.datetime.utcnow(),
+                )
+                db.add(p)
+                db.commit()
+                db.refresh(p)
+                pay_id = p.id
+            finally:
+                db.close()
+
+            inv = self.client.get(f"/api/billing/payments/{pay_id}/invoice", headers=hdr_a)
+            self.assertEqual(inv.status_code, 200)
+            data = inv.json()
+            self.assertEqual(data["sac_code"], "998314")
+            self.assertEqual(data["amount_inr"], 5988.0)
+            self.assertAlmostEqual(data["taxable_value"] + data["cgst"] + data["sgst"], 5988.0, places=2)
+
+            # Tenant isolation: Shop B cannot view Shop A's GST invoice
+            cross = self.client.get(f"/api/billing/payments/{pay_id}/invoice", headers=hdr_b)
+            self.assertEqual(cross.status_code, 404)
+
+    def test_17_super_admin_security_and_lead_management(self):
+        with patch("auth.firebase_auth.verify_id_token", side_effect=self._mock_verify):
+            hdr_user = self._auth_header("uRegular", "regularshop@test.com")
+            hdr_founder = self._auth_header("uFounder", "opmaury001@gmail.com")
+
+            p_user = self.client.get("/api/shop/profile", headers=hdr_user)
+            self.assertEqual(p_user.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(p_user.headers.get("X-Frame-Options"), "DENY")
+            self.assertFalse(p_user.json()["is_super_admin"])
+            target_shop_id = p_user.json()["id"]
+
+            # Regular shop blocked from Super-Admin endpoints (403)
+            denied = self.client.get("/api/super-admin/overview", headers=hdr_user)
+            self.assertEqual(denied.status_code, 403)
+
+            # Founder sees is_super_admin=True and platform overview + shops + extend + CSV
+            p_founder = self.client.get("/api/shop/profile", headers=hdr_founder)
+            self.assertTrue(p_founder.json()["is_super_admin"])
+
+            ov = self.client.get("/api/super-admin/overview", headers=hdr_founder)
+            self.assertEqual(ov.status_code, 200)
+            self.assertGreaterEqual(ov.json()["total_shops"], 2)
+
+            ext = self.client.post(
+                f"/api/super-admin/shops/{target_shop_id}/extend",
+                headers=hdr_founder,
+                json={"days": 30, "plan_type": "professional_annual", "note": "Partner demo grant"},
+            )
+            self.assertEqual(ext.status_code, 200)
+            self.assertEqual(ext.json()["plan_type"], "professional_annual")
+            self.assertEqual(ext.json()["effective_status"], "active")
+
+            csv_res = self.client.get("/api/super-admin/leads.csv", headers=hdr_founder)
+            self.assertEqual(csv_res.status_code, 200)
+            self.assertIn("regularshop@test.com", csv_res.text)
+
+            # Verify rate limiter triggers 429 on tight per-minute threshold
+            main._RATE_BUCKETS.clear()
+            with patch.dict(os.environ, {"RATE_LIMIT_PER_MIN": "2"}):
+                self.client.get("/api/billing/status", headers=hdr_user)
+                self.client.get("/api/billing/status", headers=hdr_user)
+                limited = self.client.get("/api/billing/status", headers=hdr_user)
+                self.assertEqual(limited.status_code, 429)
+            main._RATE_BUCKETS.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

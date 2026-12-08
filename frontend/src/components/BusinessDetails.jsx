@@ -19,6 +19,10 @@ import {
     Minus,
     ArrowRight,
     ArrowLeft,
+    MapPin,
+    Trash2,
+    FileText,
+    Power,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -91,9 +95,14 @@ const BusinessDetails = () => {
     const [savingProfile, setSavingProfile] = useState(false);
     const [profileMessage, setProfileMessage] = useState(null);
 
-    // Billing state
+    // Billing & Locations state
     const [billingStatus, setBillingStatus] = useState(null);
     const [upgrading, setUpgrading] = useState(false);
+    const [locations, setLocations] = useState([]);
+    const [locForm, setLocForm] = useState({ name: '', code: '', address: '', phone: '' });
+    const [locError, setLocError] = useState('');
+    const [addingLoc, setAddingLoc] = useState(false);
+    const [loadingInvoiceId, setLoadingInvoiceId] = useState(null);
 
     // CSV Bulk Upload state (preserved)
     const [file, setFile] = useState(null);
@@ -103,32 +112,149 @@ const BusinessDetails = () => {
 
     const loadDetails = async () => {
         try {
-            const [pRes, bRes] = await Promise.all([
+            const [pRes, bRes, lRes] = await Promise.allSettled([
                 api.get('/shop/profile'),
                 api.get('/billing/status'),
+                api.get('/locations/'),
             ]);
-            const p = pRes.data;
-            setProfileForm({
-                name: p.name || '',
-                phone: p.phone || '',
-                address: p.address || '',
-                gstin: p.gstin || '',
-                fssai: p.fssai || '',
-                cin: p.cin || '',
-                upi_id: p.upi_id || '',
-                upi_merchant_name: p.upi_merchant_name || '',
-                default_gst_rate: p.default_gst_rate ?? 5.0,
-                invoice_prefix: p.invoice_prefix || 'INV',
-                receipt_footer: p.receipt_footer || '*** THANK YOU VISIT AGAIN ***',
-                enable_token_slip: Boolean(p.enable_token_slip),
-                token_counter_label: p.token_counter_label || 'COUNTER / DELIVERY COPY',
-                business_type: p.business_type || 'retail',
-            });
-            setBillingStatus(bRes.data);
+            if (pRes.status === 'fulfilled') {
+                const p = pRes.value.data;
+                setProfileForm({
+                    name: p.name || '',
+                    phone: p.phone || '',
+                    address: p.address || '',
+                    gstin: p.gstin || '',
+                    fssai: p.fssai || '',
+                    cin: p.cin || '',
+                    upi_id: p.upi_id || '',
+                    upi_merchant_name: p.upi_merchant_name || '',
+                    default_gst_rate: p.default_gst_rate ?? 5.0,
+                    invoice_prefix: p.invoice_prefix || 'INV',
+                    receipt_footer: p.receipt_footer || '*** THANK YOU VISIT AGAIN ***',
+                    enable_token_slip: Boolean(p.enable_token_slip),
+                    token_counter_label: p.token_counter_label || 'COUNTER / DELIVERY COPY',
+                    business_type: p.business_type || 'retail',
+                });
+            }
+            if (bRes.status === 'fulfilled') {
+                setBillingStatus(bRes.value.data);
+            }
+            if (lRes.status === 'fulfilled') {
+                setLocations(lRes.value.data || []);
+            }
         } catch (err) {
             if (shopProfile) {
                 setProfileForm((prev) => ({ ...prev, ...shopProfile }));
             }
+        }
+    };
+
+    const handleAddLocation = async () => {
+        if (!locForm.name.trim()) {
+            setLocError('Enter a branch or godown name first.');
+            return;
+        }
+        setAddingLoc(true);
+        setLocError('');
+        try {
+            await api.post('/locations/', locForm);
+            setLocForm({ name: '', code: '', address: '', phone: '' });
+            await loadDetails();
+        } catch (err) {
+            setLocError(err.response?.data?.detail || 'Could not add location');
+        } finally {
+            setAddingLoc(false);
+        }
+    };
+
+    const handleToggleLocation = async (loc) => {
+        setLocError('');
+        try {
+            await api.patch(`/locations/${loc.id}`, { is_active: !loc.is_active });
+            await loadDetails();
+        } catch (err) {
+            setLocError(err.response?.data?.detail || 'Could not update location status');
+        }
+    };
+
+    const handleDeleteLocation = async (locId) => {
+        setLocError('');
+        try {
+            await api.delete(`/locations/${locId}`);
+            await loadDetails();
+        } catch (err) {
+            setLocError(err.response?.data?.detail || 'Could not delete location');
+        }
+    };
+
+    const handlePrintGstInvoice = async (paymentId) => {
+        setLoadingInvoiceId(paymentId);
+        try {
+            const res = await api.get(`/billing/payments/${paymentId}/invoice`);
+            const inv = res.data;
+            const win = window.open('', '_blank', 'width=820,height=900');
+            if (!win) {
+                alert('Popup blocked! Allow popups to view/print your GST Tax Invoice.');
+                return;
+            }
+            const paidDate = inv.paid_at ? new Date(inv.paid_at).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN');
+            win.document.write(`<!doctype html><html><head><title>${inv.invoice_no}</title>
+                <style>
+                    body{font-family:Arial,sans-serif;padding:32px;color:#111;max-width:740px;margin:0 auto;}
+                    .head{display:flex;justify-content:space-between;border-bottom:2px solid #ea580c;padding-bottom:16px;margin-bottom:20px;}
+                    h1{margin:0;color:#ea580c;font-size:22px;}
+                    .box{background:#f8fafc;border:1px solid #e2e8f0;padding:14px;border-radius:8px;margin-bottom:18px;font-size:13px;}
+                    table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px;}
+                    th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}
+                    th{background:#f1f5f9;}
+                    .right{text-align:right;}
+                    .total{font-size:16px;font-weight:bold;background:#fff7ed;}
+                    @media print{.noprint{display:none;}}
+                </style></head><body>
+                <div class="noprint" style="text-align:right;margin-bottom:12px;">
+                    <button onclick="window.print()" style="padding:8px 16px;background:#ea580c;color:#fff;border:0;border-radius:6px;font-weight:bold;cursor:pointer;">Print / Save PDF</button>
+                </div>
+                <div class="head">
+                    <div>
+                        <h1>${inv.supplier_name}</h1>
+                        <div style="font-size:12px;color:#555;margin-top:4px;">${inv.supplier_address}<br/>Email: ${inv.supplier_email}</div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-size:18px;font-weight:bold;">TAX INVOICE</div>
+                        <div style="font-size:12px;color:#555;margin-top:4px;">Invoice #: <b>${inv.invoice_no}</b><br/>Date: ${paidDate}<br/>SAC Code: ${inv.sac_code}</div>
+                    </div>
+                </div>
+                <div class="box">
+                    <b>Billed To:</b> ${inv.customer_shop_name}<br/>
+                    ${inv.customer_address ? `Address: ${inv.customer_address}<br/>` : ''}
+                    ${inv.customer_phone ? `Phone: ${inv.customer_phone} • ` : ''}Email: ${inv.customer_email || ''}<br/>
+                    ${inv.customer_gstin ? `Buyer GSTIN: <b>${inv.customer_gstin}</b><br/>` : ''}
+                    Razorpay Payment ID: <code>${inv.razorpay_payment_id || inv.razorpay_order_id}</code>
+                </div>
+                <table>
+                    <thead><tr><th>Description</th><th>SAC</th><th class="right">Taxable Value</th><th class="right">CGST (9%)</th><th class="right">SGST (9%)</th><th class="right">Total (INR)</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td>${inv.plan_label}</td>
+                            <td>${inv.sac_code}</td>
+                            <td class="right">₹${Number(inv.taxable_value).toFixed(2)}</td>
+                            <td class="right">₹${Number(inv.cgst).toFixed(2)}</td>
+                            <td class="right">₹${Number(inv.sgst).toFixed(2)}</td>
+                            <td class="right"><b>₹${Number(inv.amount_inr).toFixed(2)}</b></td>
+                        </tr>
+                        <tr class="total">
+                            <td colspan="5" class="right">Grand Total Paid (${inv.currency})</td>
+                            <td class="right">₹${Number(inv.amount_inr).toFixed(2)}</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p style="font-size:11px;color:#64748b;margin-top:24px;">Computer-generated SaaS Subscription Tax Invoice. For support write to ikkishprep@gmail.com.</p>
+                </body></html>`);
+            win.document.close();
+        } catch (err) {
+            alert(err.response?.data?.detail || 'Could not load GST invoice');
+        } finally {
+            setLoadingInvoiceId(null);
         }
     };
 
@@ -485,6 +611,123 @@ const BusinessDetails = () => {
                         </button>
                     </div>
 
+                    {/* Multi-Location Branches & Godowns Card (Store Tab) */}
+                    <div className={`bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4 ${settingsTab !== 'store' ? 'hidden' : ''}`}>
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center">
+                                    <MapPin size={20} />
+                                </div>
+                                <div>
+                                    <h2 className="text-lg font-bold text-gray-800">Store Locations &amp; Godowns</h2>
+                                    <p className="text-xs text-gray-500">
+                                        {billingStatus?.active_locations ?? locations.filter((l) => l.is_active).length} /{' '}
+                                        {billingStatus?.max_locations ?? 'Unlimited'} active locations used
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        {locError && (
+                            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                                {locError}{' '}
+                                <button
+                                    type="button"
+                                    onClick={() => setSettingsTab('subscription')}
+                                    className="underline ml-1 text-orange-700"
+                                >
+                                    Upgrade Plan →
+                                </button>
+                            </div>
+                        )}
+
+                        <div className="space-y-2 max-h-60 overflow-y-auto">
+                            {locations.map((loc) => (
+                                <div
+                                    key={loc.id}
+                                    className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                                        loc.is_active ? 'bg-slate-50 border-slate-200' : 'bg-gray-100 border-gray-200 opacity-70'
+                                    }`}
+                                >
+                                    <div className="min-w-0">
+                                        <p className="font-bold text-gray-900 truncate">
+                                            {loc.name}
+                                            {loc.code && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 bg-white border rounded font-mono">{loc.code}</span>}
+                                            {loc.is_primary && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 bg-orange-100 text-orange-700 rounded font-bold">Primary</span>}
+                                        </p>
+                                        {(loc.address || loc.phone) && (
+                                            <p className="text-[11px] text-gray-500 truncate mt-0.5">
+                                                {[loc.address, loc.phone].filter(Boolean).join(' • ')}
+                                            </p>
+                                        )}
+                                    </div>
+                                    {!loc.is_primary && (
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleToggleLocation(loc)}
+                                                className="p-1.5 rounded-lg border bg-white hover:bg-gray-50 text-gray-600"
+                                                title={loc.is_active ? 'Deactivate' : 'Activate'}
+                                            >
+                                                <Power size={13} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeleteLocation(loc.id)}
+                                                className="p-1.5 rounded-lg border bg-white hover:bg-red-50 text-red-600"
+                                                title="Delete Location"
+                                            >
+                                                <Trash2 size={13} />
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="border-t pt-3 space-y-2.5">
+                            <p className="text-xs font-bold text-gray-600 uppercase">Add New Branch / Godown</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input
+                                    type="text"
+                                    value={locForm.name}
+                                    onChange={(e) => setLocForm({ ...locForm, name: e.target.value })}
+                                    placeholder="Branch Name (e.g. City Mall Branch)"
+                                    className="border border-gray-200 rounded-lg px-3 py-2 text-xs"
+                                />
+                                <input
+                                    type="text"
+                                    value={locForm.code}
+                                    onChange={(e) => setLocForm({ ...locForm, code: e.target.value })}
+                                    placeholder="Short Code (e.g. BR2)"
+                                    className="border border-gray-200 rounded-lg px-3 py-2 text-xs uppercase"
+                                />
+                                <input
+                                    type="text"
+                                    value={locForm.address}
+                                    onChange={(e) => setLocForm({ ...locForm, address: e.target.value })}
+                                    placeholder="Address (Optional)"
+                                    className="border border-gray-200 rounded-lg px-3 py-2 text-xs"
+                                />
+                                <input
+                                    type="text"
+                                    value={locForm.phone}
+                                    onChange={(e) => setLocForm({ ...locForm, phone: e.target.value })}
+                                    placeholder="Branch Phone (Optional)"
+                                    className="border border-gray-200 rounded-lg px-3 py-2 text-xs"
+                                />
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleAddLocation}
+                                disabled={addingLoc}
+                                className="w-full py-2 bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                            >
+                                <Plus size={14} /> {addingLoc ? 'Adding Location...' : 'Add Store Location'}
+                            </button>
+                        </div>
+                    </div>
+
                     {/* Subscription 4-Step Wizard Card */}
                     <div className={`bg-white p-6 rounded-xl border border-orange-200 shadow-sm space-y-5 ${settingsTab !== 'subscription' ? 'hidden' : ''}`}>
                         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -508,6 +751,30 @@ const BusinessDetails = () => {
                                 </div>
                             </div>
                         </div>
+
+                        {/* Live Plan Usage vs Limits */}
+                        {billingStatus?.plan_tier && (
+                            <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                                <div className="rounded-lg border border-gray-200 bg-gray-50 p-2">
+                                    <p className="font-bold text-gray-500 uppercase text-[10px]">Users</p>
+                                    <p className="font-black text-gray-900">
+                                        {billingStatus.active_users ?? '-'} / {billingStatus.max_users ?? 'Unlimited'}
+                                    </p>
+                                </div>
+                                <div className="rounded-lg border border-gray-200 bg-gray-50 p-2">
+                                    <p className="font-bold text-gray-500 uppercase text-[10px]">Open Registers</p>
+                                    <p className="font-black text-gray-900">
+                                        {billingStatus.active_registers ?? 0} / {billingStatus.max_registers ?? 'Unlimited'}
+                                    </p>
+                                </div>
+                                <div className="rounded-lg border border-gray-200 bg-gray-50 p-2">
+                                    <p className="font-bold text-gray-500 uppercase text-[10px]">Locations</p>
+                                    <p className="font-black text-gray-900">
+                                        {billingStatus.active_locations ?? 1} / {billingStatus.max_locations ?? 'Unlimited'}
+                                    </p>
+                                </div>
+                            </div>
+                        )}
 
                         {/* 4-Step Indicator */}
                         <div className="grid grid-cols-4 gap-1.5 bg-gray-50 p-1.5 rounded-xl border border-gray-200 text-center">
@@ -758,13 +1025,26 @@ const BusinessDetails = () => {
                         {billingStatus?.payments?.length > 0 && (
                             <div className="border-t pt-3">
                                 <p className="text-[11px] font-bold text-gray-400 uppercase mb-1.5">Recent License Payments</p>
-                                <div className="space-y-1 max-h-28 overflow-y-auto text-xs">
+                                <div className="space-y-1.5 max-h-36 overflow-y-auto text-xs">
                                     {billingStatus.payments.map((p) => (
-                                        <div key={p.id} className="flex justify-between text-gray-600">
-                                            <span>{p.razorpay_payment_id || p.razorpay_order_id}</span>
-                                            <span className="font-bold">
-                                                ₹{(p.amount_paise / 100).toFixed(0)} ({p.status})
-                                            </span>
+                                        <div key={p.id} className="flex items-center justify-between gap-2 text-gray-600 bg-gray-50 px-2.5 py-1.5 rounded-lg">
+                                            <span className="truncate">{p.razorpay_payment_id || p.razorpay_order_id}</span>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <span className="font-bold">
+                                                    ₹{(p.amount_paise / 100).toFixed(0)} ({p.status})
+                                                </span>
+                                                {p.status === 'paid' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handlePrintGstInvoice(p.id)}
+                                                        disabled={loadingInvoiceId === p.id}
+                                                        className="px-2 py-0.5 rounded bg-orange-100 hover:bg-orange-200 text-orange-700 font-bold text-[11px] inline-flex items-center gap-1"
+                                                    >
+                                                        <FileText size={11} />
+                                                        {loadingInvoiceId === p.id ? '...' : 'GST Invoice'}
+                                                    </button>
+                                                )}
+                                            </div>
                                         </div>
                                     ))}
                                 </div>

@@ -96,6 +96,7 @@ export const AuthProvider = ({ children }) => {
                 ? businessType
                 : 'retail';
             try {
+                await api.post('/shop/accept-terms', { terms_version: '2026-12' }).catch(() => {});
                 const prof = await api.get('/shop/profile');
                 const cleanName = shopName?.trim() || prof.data?.name || 'My ChhotaShop';
                 const isSweet = cleanType === 'sweet_shop';
@@ -125,6 +126,7 @@ export const AuthProvider = ({ children }) => {
     const loginWithGoogle = async () => {
         try {
             await signInWithPopup(auth, googleProvider);
+            await api.post('/shop/accept-terms', { terms_version: '2026-12' }).catch(() => {});
             await refreshShopProfile();
             return { success: true };
         } catch (error) {
